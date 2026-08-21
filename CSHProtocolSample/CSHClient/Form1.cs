@@ -121,6 +121,8 @@ namespace CSHClient
         ///   - A_R@<framCnt>@<payload>@\r\n (payload = 44B header + 6 arrays * framCnt, LE)
         ///   - A_M@<id>@\r\n                (ASCII only)
         /// </summary>
+        /// 
+        private bool _oisOption = true;
         private void Client_RecieveEvened(object sender, byte[] frame)
         {
             UI(() =>
@@ -149,7 +151,11 @@ namespace CSHClient
                 }
 
                 string cmd = Encoding.ASCII.GetString(frame, 0, firstAt);
-
+                // ----------------- A_S -----------------
+                if (cmd == "A_S")
+                {
+                    return;
+                }
                 // ----------------- A_D -----------------
                 if (cmd == "A_D")
                 {
@@ -208,17 +214,32 @@ namespace CSHClient
                 if (cmd == "A_R")
                 {
                     int secondAt = Array.IndexOf(frame, (byte)'@', firstAt + 1);
-                    if (secondAt < 0) { AddViewLog("[WARN] A_R header incomplete\r\n"); return; }
+                    if (secondAt < 0)
+                    {
+                        AddViewLog("[WARN] A_R header incomplete\r\n");
+                        return;
+                    }
 
-                    string cntStr = Encoding.ASCII.GetString(frame, firstAt + 1, secondAt - (firstAt + 1));
-                    if (!int.TryParse(cntStr, out int frmCnt) || frmCnt < 0)
+                    // ASCII Header의 Frame Count
+                    string cntStr = Encoding.ASCII.GetString(
+                        frame,
+                        firstAt + 1,
+                        secondAt - (firstAt + 1));
+
+                    int frmCnt;
+                    if (!int.TryParse(cntStr, out frmCnt) || frmCnt <= 0)
                     {
                         AddViewLog("[WARN] A_R framCnt parse fail\r\n");
                         return;
                     }
 
+                    // 마지막 구조는 @\r\n
                     int tailIdx = frame.Length - 3;
-                    if (tailIdx < 0 || frame[tailIdx] != (byte)'@' || frame[tailIdx + 1] != 0x0D || frame[tailIdx + 2] != 0x0A)
+
+                    if (tailIdx < 0 ||
+                        frame[tailIdx] != (byte)'@' ||
+                        frame[tailIdx + 1] != 0x0D ||
+                        frame[tailIdx + 2] != 0x0A)
                     {
                         AddViewLog("[WARN] A_R tail invalid\r\n");
                         return;
@@ -226,42 +247,246 @@ namespace CSHClient
 
                     int dataStart = secondAt + 1;
                     int payloadLen = tailIdx - dataStart;
-                    if (payloadLen < 44) { AddViewLog("[WARN] A_R payload too small\r\n"); return; }
 
-                    var p = new byte[payloadLen];
-                    Buffer.BlockCopy(frame, dataStart, p, 0, payloadLen);
+                    const int HEADER_SIZE = 44;
+
+                    if (payloadLen < HEADER_SIZE)
+                    {
+                        AddViewLog(
+                            $"[WARN] A_R payload too small ({payloadLen})\r\n");
+                        return;
+                    }
+
+                    // Binary Payload 복사
+                    byte[] p = new byte[payloadLen];
+                    Buffer.BlockCopy(
+                        frame,
+                        dataStart,
+                        p,
+                        0,
+                        payloadLen);
 
                     int off = 0;
+
+                    // ============================================================
+                    // 44 Byte Header
+                    // ============================================================
+
                     long sTime = ReadInt64LE(p, ref off);
                     int frameCt = ReadInt32LE(p, ref off);
                     double fps = ReadDoubleLE(p, ref off);
                     double ledL = ReadDoubleLE(p, ref off);
                     double ledR = ReadDoubleLE(p, ref off);
-                    double ttime = ReadDoubleLE(p, ref off);
+                    double testTime = ReadDoubleLE(p, ref off);
 
                     if (frameCt != frmCnt)
-                        AddViewLog($"[WARN] A_R frameCount mismatch header({frmCnt}) != payload({frameCt})\r\n");
-
-                    double[] ReadArr(int n)
                     {
-                        var arr = new double[n];
-                        for (int i = 0; i < n; i++) arr[i] = ReadDoubleLE(p, ref off);
+                        AddViewLog(
+                            $"[WARN] A_R frameCount mismatch " +
+                            $"header({frmCnt}) != payload({frameCt})\r\n");
+                    }
+
+                    // ============================================================
+                    // 데이터 배열 개수 계산
+                    //
+                    // Normal     : 9
+                    // Pseudo OMM : 17
+                    // ============================================================
+
+                    int arrayDataBytes = payloadLen - HEADER_SIZE;
+                    int oneArrayBytes = frmCnt * sizeof(double);
+
+                    if (oneArrayBytes <= 0 ||
+                        arrayDataBytes % oneArrayBytes != 0)
+                    {
+                        AddViewLog(
+                            $"[WARN] A_R payload size invalid. " +
+                            $"Payload={payloadLen}, Frame={frmCnt}\r\n");
+                        return;
+                    }
+
+                    int arrayCount = arrayDataBytes / oneArrayBytes;
+
+                    if (arrayCount != 9 && arrayCount != 17)
+                    {
+                        AddViewLog(
+                            $"[WARN] A_R unknown data count = {arrayCount}\r\n");
+                        return;
+                    }
+
+                    bool pseudoOMM = (arrayCount == 17);
+
+                    // ============================================================
+                    // Array Reader
+                    // ============================================================
+
+                    double[] ReadArray(int count)
+                    {
+                        double[] arr = new double[count];
+
+                        for (int i = 0; i < count; i++)
+                            arr[i] = ReadDoubleLE(p, ref off);
+
                         return arr;
                     }
 
-                    var X = ReadArr(frmCnt);
-                    var Y = ReadArr(frmCnt);
-                    var Z = ReadArr(frmCnt);
-                    var TX = ReadArr(frmCnt);
-                    var TY = ReadArr(frmCnt);
-                    var TZ = ReadArr(frmCnt);
+                    // ============================================================
+                    // 공통 X,Y,Z
+                    // ============================================================
 
-                    AddViewLog($"A_R Receive (frames={frmCnt}, fps={fps:0.##}, test={ttime:0.##}s)\r\n");
+                    double[] X = ReadArray(frmCnt);
+                    double[] Y = ReadArray(frmCnt);
+                    double[] Z = ReadArray(frmCnt);
+
+                    double[] TX;
+                    double[] TY;
+                    double[] TZ;
+
+                    double[] CoX;
+                    double[] CoY;
+                    double[] CoZ;
+
+                    // ============================================================
+                    // OIS Option에 따라 순서가 다름
+                    // ============================================================
+
+                    if (_oisOption)
+                    {
+                        // Server:
+                        //
+                        // X,Y,Z,
+                        // COMP_TX,COMP_TY,COMP_TZ,
+                        // TX,TY,TZ
+
+                        CoX = ReadArray(frmCnt);
+                        CoY = ReadArray(frmCnt);
+                        CoZ = ReadArray(frmCnt);
+
+                        TX = ReadArray(frmCnt);
+                        TY = ReadArray(frmCnt);
+                        TZ = ReadArray(frmCnt);
+                    }
+                    else
+                    {
+                        // Server:
+                        //
+                        // X,Y,Z,
+                        // TX,TY,TZ,
+                        // COMP_TX,COMP_TY,COMP_TZ
+
+                        TX = ReadArray(frmCnt);
+                        TY = ReadArray(frmCnt);
+                        TZ = ReadArray(frmCnt);
+
+                        CoX = ReadArray(frmCnt);
+                        CoY = ReadArray(frmCnt);
+                        CoZ = ReadArray(frmCnt);
+                    }
+
+                    // ============================================================
+                    // Pseudo OMM
+                    // ============================================================
+
+                    double[] OmmX = null;
+                    double[] OmmY = null;
+                    double[] OmmZ = null;
+                    double[] OmmTZ = null;
+
+                    double[] OmmrX = null;
+                    double[] OmmrY = null;
+                    double[] OmmrZ = null;
+                    double[] OmmrTZ = null;
+
+                    if (pseudoOMM)
+                    {
+                        OmmX = ReadArray(frmCnt);
+                        OmmY = ReadArray(frmCnt);
+                        OmmZ = ReadArray(frmCnt);
+                        OmmTZ = ReadArray(frmCnt);
+
+                        OmmrX = ReadArray(frmCnt);
+                        OmmrY = ReadArray(frmCnt);
+                        OmmrZ = ReadArray(frmCnt);
+                        OmmrTZ = ReadArray(frmCnt);
+                    }
+
+                    // ============================================================
+                    // 최종 Size 확인
+                    // ============================================================
+
+                    if (off != payloadLen)
+                    {
+                        AddViewLog(
+                            $"[WARN] A_R payload parsing mismatch. " +
+                            $"Read={off}, Total={payloadLen}\r\n");
+                    }
+
+                    // Unix Time -> DateTime
+                    DateTimeOffset dto =
+                        DateTimeOffset.FromUnixTimeSeconds(sTime);
+
+                    DateTime triggerTime =
+                        dto.LocalDateTime;
+
+                    // ============================================================
+                    // Header Log
+                    // ============================================================
+
+                    AddViewLog(
+                        $"A_R Receive\r\n" +
+                        $"  Frame     = {frmCnt}\r\n" +
+                        $"  FPS       = {fps:0.00}\r\n" +
+                        $"  LED Left  = {ledL:0.00}\r\n" +
+                        $"  LED Right = {ledR:0.00}\r\n" +
+                        $"  Test Time = {testTime:0.000}\r\n" +
+                        $"  Data Cnt  = {arrayCount}\r\n" +
+                        $"  PseudoOMM = {pseudoOMM}\r\n" +
+                        $"  Trigger   = {triggerTime:yyyy-MM-dd HH:mm:ss}\r\n");
+
+                    // ============================================================
+                    // Frame Data
+                    // ============================================================
+
                     for (int i = 0; i < frmCnt; i++)
                     {
-                        AddViewLog($"  [{i}] X={X[i]:0.00}, Y={Y[i]:0.00}, Z={Z[i]:0.00}, " +
-                                   $"TX={TX[i]:0.00}, TY={TY[i]:0.00}, TZ={TZ[i]:0.00}\r\n");
+                        if (pseudoOMM)
+                        {
+                            AddViewLog(
+                                $"[{i}] " +
+                                $"X={X[i]:0.00}, " +
+                                $"Y={Y[i]:0.00}, " +
+                                $"Z={Z[i]:0.00}, " +
+                                $"TX={TX[i]:0.00}, " +
+                                $"TY={TY[i]:0.00}, " +
+                                $"TZ={TZ[i]:0.00}, " +
+                                $"CoX={CoX[i]:0.00}, " +
+                                $"CoY={CoY[i]:0.00}, " +
+                                $"CoZ={CoZ[i]:0.00}, " +
+                                $"OmmX={OmmX[i]:0.00}, " +
+                                $"OmmY={OmmY[i]:0.00}, " +
+                                $"OmmZ={OmmZ[i]:0.00}, " +
+                                $"OmmTZ={OmmTZ[i]:0.00}, " +
+                                $"OmmrX={OmmrX[i]:0.00}, " +
+                                $"OmmrY={OmmrY[i]:0.00}, " +
+                                $"OmmrZ={OmmrZ[i]:0.00}, " +
+                                $"OmmrTZ={OmmrTZ[i]:0.00}\r\n");
+                        }
+                        else
+                        {
+                            AddViewLog(
+                                $"[{i}] " +
+                                $"X={X[i]:0.00}, " +
+                                $"Y={Y[i]:0.00}, " +
+                                $"Z={Z[i]:0.00}, " +
+                                $"TX={TX[i]:0.00}, " +
+                                $"TY={TY[i]:0.00}, " +
+                                $"TZ={TZ[i]:0.00}, " +
+                                $"CoX={CoX[i]:0.00}, " +
+                                $"CoY={CoY[i]:0.00}, " +
+                                $"CoZ={CoZ[i]:0.00}\r\n");
+                        }
                     }
+
                     return;
                 }
 

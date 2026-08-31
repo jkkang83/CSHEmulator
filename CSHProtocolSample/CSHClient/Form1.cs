@@ -543,7 +543,12 @@ namespace CSHClient
 
         private async void btnSendPS_Click(object sender, EventArgs e)
         {
-            if (_client != null) await _client.SendCmdAsync("P_S");
+            if (_client != null) await _client.SendCmdAsync("P_S@9");
+        }
+
+        private async void btnSendPS17_Click(object sender, EventArgs e)
+        {
+            if (_client != null) await _client.SendCmdAsync("P_S@17");
         }
 
         private async void btnSendRS_Click(object sender, EventArgs e)

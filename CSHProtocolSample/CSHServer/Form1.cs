@@ -1,15 +1,11 @@
 ﻿using System;
 using System.Collections.Generic;
-using System.ComponentModel;
-using System.Data;
 using System.Drawing;
 using System.IO;
-using System.Linq;
+using System.Globalization;
 using System.Net.Sockets;
-using System.Reflection;
 using System.Text;
 using System.Threading;
-using System.Threading.Tasks;
 using System.Windows.Forms;
 
 namespace CSHServer
@@ -20,6 +16,17 @@ namespace CSHServer
         public int RunNum = 1;
 
         private System.Windows.Forms.Timer _netTimer;
+        private const int MaxLogChars = 200000;
+        private const int MaxFrameCount = 10000;
+
+        // Client의 현재 기본 설정과 맞춘다.
+        // true  : X,Y,Z, COMP_TX,COMP_TY,COMP_TZ, TX,TY,TZ
+        // false : X,Y,Z, TX,TY,TZ, COMP_TX,COMP_TY,COMP_TZ
+        private bool _oisOption = true;
+
+        // false : Normal 9 arrays
+        // true  : Pseudo OMM 17 arrays
+        private bool _pseudoOMM = false;
 
         private void InitNetworkLamp()
         {
@@ -27,21 +34,32 @@ namespace CSHServer
             _netTimer.Interval = 1000;
             _netTimer.Tick += (s, e) =>
             {
-                if (IsDisposed || !IsHandleCreated) return;
+                if (IsDisposed || !IsHandleCreated)
+                    return;
 
                 bool anyAlive = false;
+
                 try
                 {
-                    var clients = Network.GetConnectedClients();
-                    foreach (var c in clients)
+                    List<TcpClient> clients = Network.GetConnectedClients();
+
+                    foreach (TcpClient c in clients)
                     {
-                        if (Network.IsClientAlive(c)) { anyAlive = true; break; }
+                        if (Network.IsClientAlive(c))
+                        {
+                            anyAlive = true;
+                            break;
+                        }
                     }
                 }
-                catch { /* ignore */ }
+                catch
+                {
+                }
 
-                lblNetwork.BackColor = anyAlive ? Color.Blue : Color.Red;
+                lblNetwork.BackColor =
+                    anyAlive ? Color.Blue : Color.Red;
             };
+
             _netTimer.Start();
         }
 
@@ -49,78 +67,91 @@ namespace CSHServer
         {
             InitializeComponent();
 
-            // 상태등 타이머
             InitNetworkLamp();
 
-            // 서버 이벤트 먼저 연결 (패치된 이벤트명)
             Network.FrameReceived += Network_FrameReceived;
             Network.LogEmitted += Network_LogEmitted;
 
-            // 포트 텍스트 준비 시점이 애매하면 Load에서 StartServer 호출을 권장
             if (!int.TryParse(ServerPort.Text, out var _))
                 ServerPort.Text = "5000";
         }
 
         private void Network_LogEmitted(object sender, string e)
         {
-            AddViewLog($"{e}");
+            AddViewLog(e);
         }
-
-        const int MaxLogChars = 200_000; // 필요에 맞게 조정
 
         public void AddViewLog(string lstr)
         {
-            void write()
+            Action write = () =>
             {
-                var ts = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff");
-                if (txtLog.TextLength > MaxLogChars) txtLog.Clear();
-                txtLog.AppendText($"{ts}, {lstr}{(lstr.EndsWith("\r\n") ? "" : "\r\n")}");
+                string ts = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff");
+
+                if (txtLog.TextLength > MaxLogChars)
+                    txtLog.Clear();
+
+                txtLog.AppendText(
+                    string.Format(
+                        "{0}, {1}{2}",
+                        ts,
+                        lstr,
+                        lstr.EndsWith("\r\n") ? "" : "\r\n"));
+
                 txtLog.SelectionStart = txtLog.TextLength;
                 txtLog.ScrollToCaret();
-            }
+            };
 
-            if (InvokeRequired) BeginInvoke((MethodInvoker)(() => write()));
-            else write();
+            if (InvokeRequired)
+                BeginInvoke((MethodInvoker)(() => write()));
+            else
+                write();
         }
 
         public void ClearAllLog()
         {
             if (InvokeRequired)
-            {
                 BeginInvoke((MethodInvoker)(() => txtLog.Text = ""));
-            }
             else
-            {
                 txtLog.Text = "";
-            }
         }
 
-        // 안전 파싱: "CMD@arg1@arg2@...@\r\n" → string[]
         private string[] ParseFrame(byte[] raw)
         {
-            var text = Encoding.ASCII.GetString(raw).TrimEnd('\r', '\n');
-            if (string.IsNullOrWhiteSpace(text)) return Array.Empty<string>();
-            return text.Split('@'); // 빈 토큰 허용
+            string text = Encoding.ASCII.GetString(raw).TrimEnd('\r', '\n');
+
+            if (string.IsNullOrWhiteSpace(text))
+                return Array.Empty<string>();
+
+            return text.Split('@');
         }
 
-        // UI 호출 래퍼
         private void UI(Action a)
         {
-            if (InvokeRequired) BeginInvoke(a);
-            else a();
+            if (InvokeRequired)
+                BeginInvoke(a);
+            else
+                a();
         }
 
         protected override void OnLoad(EventArgs e)
         {
             base.OnLoad(e);
 
-            int port = 5000;
-            int.TryParse(ServerPort.Text, out port);
+            int port;
+            if (!int.TryParse(ServerPort.Text, out port))
+                port = 5000;
 
             try
             {
+                // Client가 30초 idle timeout을 사용하므로 PING을 끈다.
+                Network.EnableMonitorPing = false;
+                Network.SingleClientMode = true;
+
                 Network.StartServer(port);
-                AddViewLog($"Server Listen Start (Port: {port})");
+                AddViewLog(
+                    string.Format(
+                        "Server Listen Start (Port: {0})",
+                        port));
             }
             catch (Exception ex)
             {
@@ -131,6 +162,7 @@ namespace CSHServer
         protected override void OnFormClosing(FormClosingEventArgs e)
         {
             base.OnFormClosing(e);
+
             try
             {
                 if (_netTimer != null)
@@ -140,13 +172,14 @@ namespace CSHServer
                     _netTimer = null;
                 }
 
-                // 이벤트 해제(후행 콜백 방지) — 패치된 이벤트명
                 Network.FrameReceived -= Network_FrameReceived;
                 Network.LogEmitted -= Network_LogEmitted;
 
                 Network.StopServer();
             }
-            catch { }
+            catch
+            {
+            }
         }
 
         public class sSaveResultBin
@@ -157,234 +190,402 @@ namespace CSHServer
             public double ledLeft;
             public double ledRight;
             public double testTime;
+
             public double[] X;
             public double[] Y;
             public double[] Z;
+
             public double[] TX;
             public double[] TY;
             public double[] TZ;
+
+            public double[] CompTX;
+            public double[] CompTY;
+            public double[] CompTZ;
+
+            public double[] OmmX;
+            public double[] OmmY;
+            public double[] OmmZ;
+            public double[] OmmTZ;
+
+            public double[] OmmrX;
+            public double[] OmmrY;
+            public double[] OmmrZ;
+            public double[] OmmrTZ;
         }
 
-        public byte[] MakeSaveResult(int framCnt)
+        /// <summary>
+        /// A_R Binary Payload 생성.
+        /// Header = 44 byte
+        /// Normal = 9 arrays
+        /// Pseudo OMM = 17 arrays
+        /// </summary>
+        public byte[] MakeSaveResult(
+            int frameCnt,
+            bool pseudoOMM,
+            bool oisOption)
         {
-            int structCnt = 44;
-            byte[] dataBuf = new byte[structCnt + framCnt * 8 * 6];
+            const int headerSize = 44;
+            int arrayCount = pseudoOMM ? 17 : 9;
+
+            byte[] dataBuf =
+                new byte[
+                    headerSize +
+                    frameCnt * sizeof(double) * arrayCount];
 
             double umscale = 5.5 / 0.30;
-            double minscale = 180 / Math.PI * 60;
-            int i = 0;
+            double minscale = 180.0 / Math.PI * 60.0;
 
             sSaveResultBin sResult = new sSaveResultBin();
-            int curCount = 0;
-            byte[] data;
 
-            DateTime startDateTime = DateTime.Now;
-            DateTimeOffset datetimeOffset = new DateTimeOffset(startDateTime);
-            long unixTime = datetimeOffset.ToUnixTimeSeconds();
-            sResult.sTime = unixTime;
-            data = BitConverter.GetBytes(sResult.sTime);
-            Array.Copy(data, 0, dataBuf, curCount, data.Length);
-            curCount += data.Length;
-
-            sResult.frameCount = framCnt;
-            data = BitConverter.GetBytes(sResult.frameCount);
-            Array.Copy(data, 0, dataBuf, curCount, data.Length);
-            curCount += data.Length;
-
-            sResult.fps = 1000;
-            data = BitConverter.GetBytes(sResult.fps);
-            Array.Copy(data, 0, dataBuf, curCount, data.Length);
-            curCount += data.Length;
-
+            sResult.sTime = DateTimeOffset.Now.ToUnixTimeSeconds();
+            sResult.frameCount = frameCnt;
+            sResult.fps = 1000.0;
             sResult.ledLeft = 2.7;
-            data = BitConverter.GetBytes(sResult.ledLeft);
-            Array.Copy(data, 0, dataBuf, curCount, data.Length);
-            curCount += data.Length;
-
             sResult.ledRight = 2.7;
-            data = BitConverter.GetBytes(sResult.ledRight);
-            Array.Copy(data, 0, dataBuf, curCount, data.Length);
-            curCount += data.Length;
+            sResult.testTime = 10.0;
 
-            sResult.testTime = 10;
-            data = BitConverter.GetBytes(sResult.testTime);
-            Array.Copy(data, 0, dataBuf, curCount, data.Length);
-            curCount += data.Length;
+            sResult.X = new double[frameCnt];
+            sResult.Y = new double[frameCnt];
+            sResult.Z = new double[frameCnt];
 
-            sResult.X = new double[framCnt];
-            sResult.Y = new double[framCnt];
-            sResult.Z = new double[framCnt];
-            sResult.TX = new double[framCnt];
-            sResult.TY = new double[framCnt];
-            sResult.TZ = new double[framCnt];
+            sResult.TX = new double[frameCnt];
+            sResult.TY = new double[frameCnt];
+            sResult.TZ = new double[frameCnt];
 
-            for (i = 0; i < framCnt; i++)
-            {
-                sResult.X[i] = 1 * i * umscale;
-                sResult.Y[i] = 2 * i * umscale;
-                sResult.Z[i] = 3 * i * umscale;
-                sResult.TX[i] = 0.1 * i * minscale;
-                sResult.TY[i] = 0.2 * i * minscale;
-                sResult.TZ[i] = 0.3 * i * minscale;
-            }
+            sResult.CompTX = new double[frameCnt];
+            sResult.CompTY = new double[frameCnt];
+            sResult.CompTZ = new double[frameCnt];
 
-            DateTime dt = DateTime.Now;
-            string sLotDir = "C:\\CSHTest\\Data\\" + dt.Year + "\\" + dt.Month + "\\" + dt.Day + "\\" + "A_RData\\";
-            if (!Directory.Exists(sLotDir))
-                Directory.CreateDirectory(sLotDir);
+            if (pseudoOMM)
+            {
+                sResult.OmmX = new double[frameCnt];
+                sResult.OmmY = new double[frameCnt];
+                sResult.OmmZ = new double[frameCnt];
+                sResult.OmmTZ = new double[frameCnt];
 
-            sLotDir += string.Format("ActroRawData_{0}_{1}.csv", framCnt, DateTime.Now.ToString("HHmmss"));
-
-            for (i = 0; i < framCnt; i++)
-            {
-                data = BitConverter.GetBytes(sResult.X[i]);
-                Array.Copy(data, 0, dataBuf, curCount, data.Length);
-                curCount += data.Length;
-            }
-            for (i = 0; i < framCnt; i++)
-            {
-                data = BitConverter.GetBytes(sResult.Y[i]);
-                Array.Copy(data, 0, dataBuf, curCount, data.Length);
-                curCount += data.Length;
-            }
-            for (i = 0; i < framCnt; i++)
-            {
-                data = BitConverter.GetBytes(sResult.Z[i]);
-                Array.Copy(data, 0, dataBuf, curCount, data.Length);
-                curCount += data.Length;
-            }
-            for (i = 0; i < framCnt; i++)
-            {
-                data = BitConverter.GetBytes(sResult.TX[i]);
-                Array.Copy(data, 0, dataBuf, curCount, data.Length);
-                curCount += data.Length;
-            }
-            for (i = 0; i < framCnt; i++)
-            {
-                data = BitConverter.GetBytes(sResult.TY[i]);
-                Array.Copy(data, 0, dataBuf, curCount, data.Length);
-                curCount += data.Length;
-            }
-            for (i = 0; i < framCnt; i++)
-            {
-                data = BitConverter.GetBytes(sResult.TZ[i]);
-                Array.Copy(data, 0, dataBuf, curCount, data.Length);
-                curCount += data.Length;
+                sResult.OmmrX = new double[frameCnt];
+                sResult.OmmrY = new double[frameCnt];
+                sResult.OmmrZ = new double[frameCnt];
+                sResult.OmmrTZ = new double[frameCnt];
             }
 
-            using (var wr = new StreamWriter(sLotDir))
+            // 각 항목 값을 일부러 다르게 만들어 Client에서
+            // 배열 순서가 정확한지 쉽게 확인할 수 있도록 한다.
+            for (int i = 0; i < frameCnt; i++)
             {
-                wr.WriteLine("X,Y,Z,TX,TY,TZ");
-                for (i = 0; i < framCnt; i++)
-                    wr.WriteLine(string.Format("{0:0.00},{1:0.00},{2:0.00},{3:0.00},{4:0.00},{5:0.00}",
-                        sResult.X[i], sResult.Y[i], sResult.Z[i], sResult.TX[i], sResult.TY[i], sResult.TZ[i]));
+                sResult.X[i] = 1.0 * i * umscale;
+                sResult.Y[i] = 2.0 * i * umscale;
+                sResult.Z[i] = 3.0 * i * umscale;
+
+                sResult.TX[i] = 0.10 * i * minscale;
+                sResult.TY[i] = 0.20 * i * minscale;
+                sResult.TZ[i] = 0.30 * i * minscale;
+
+                sResult.CompTX[i] = 0.01 * i * minscale;
+                sResult.CompTY[i] = 0.02 * i * minscale;
+                sResult.CompTZ[i] = 0.03 * i * minscale;
+
+                if (pseudoOMM)
+                {
+                    sResult.OmmX[i] = 10.0 + i;
+                    sResult.OmmY[i] = 20.0 + i;
+                    sResult.OmmZ[i] = 30.0 + i;
+                    sResult.OmmTZ[i] = 40.0 + i;
+
+                    sResult.OmmrX[i] = 50.0 + i;
+                    sResult.OmmrY[i] = 60.0 + i;
+                    sResult.OmmrZ[i] = 70.0 + i;
+                    sResult.OmmrTZ[i] = 80.0 + i;
+                }
             }
+
+            int offset = 0;
+
+            WriteInt64(dataBuf, ref offset, sResult.sTime);
+            WriteInt32(dataBuf, ref offset, sResult.frameCount);
+            WriteDouble(dataBuf, ref offset, sResult.fps);
+            WriteDouble(dataBuf, ref offset, sResult.ledLeft);
+            WriteDouble(dataBuf, ref offset, sResult.ledRight);
+            WriteDouble(dataBuf, ref offset, sResult.testTime);
+
+            // 공통 3 arrays
+            WriteDoubleArray(dataBuf, ref offset, sResult.X);
+            WriteDoubleArray(dataBuf, ref offset, sResult.Y);
+            WriteDoubleArray(dataBuf, ref offset, sResult.Z);
+
+            // Client의 _oisOption과 동일하게 순서를 결정한다.
+            if (oisOption)
+            {
+                WriteDoubleArray(dataBuf, ref offset, sResult.CompTX);
+                WriteDoubleArray(dataBuf, ref offset, sResult.CompTY);
+                WriteDoubleArray(dataBuf, ref offset, sResult.CompTZ);
+
+                WriteDoubleArray(dataBuf, ref offset, sResult.TX);
+                WriteDoubleArray(dataBuf, ref offset, sResult.TY);
+                WriteDoubleArray(dataBuf, ref offset, sResult.TZ);
+            }
+            else
+            {
+                WriteDoubleArray(dataBuf, ref offset, sResult.TX);
+                WriteDoubleArray(dataBuf, ref offset, sResult.TY);
+                WriteDoubleArray(dataBuf, ref offset, sResult.TZ);
+
+                WriteDoubleArray(dataBuf, ref offset, sResult.CompTX);
+                WriteDoubleArray(dataBuf, ref offset, sResult.CompTY);
+                WriteDoubleArray(dataBuf, ref offset, sResult.CompTZ);
+            }
+
+            if (pseudoOMM)
+            {
+                WriteDoubleArray(dataBuf, ref offset, sResult.OmmX);
+                WriteDoubleArray(dataBuf, ref offset, sResult.OmmY);
+                WriteDoubleArray(dataBuf, ref offset, sResult.OmmZ);
+                WriteDoubleArray(dataBuf, ref offset, sResult.OmmTZ);
+
+                WriteDoubleArray(dataBuf, ref offset, sResult.OmmrX);
+                WriteDoubleArray(dataBuf, ref offset, sResult.OmmrY);
+                WriteDoubleArray(dataBuf, ref offset, sResult.OmmrZ);
+                WriteDoubleArray(dataBuf, ref offset, sResult.OmmrTZ);
+            }
+
+            if (offset != dataBuf.Length)
+            {
+                throw new InvalidOperationException(
+                    string.Format(
+                        "A_R payload size mismatch. Write={0}, Buffer={1}",
+                        offset,
+                        dataBuf.Length));
+            }
+
+            SaveResultCsv(sResult, pseudoOMM, frameCnt);
 
             return dataBuf;
+        }
+
+        private static void WriteInt32(
+            byte[] destination,
+            ref int offset,
+            int value)
+        {
+            byte[] data = BitConverter.GetBytes(value);
+            Buffer.BlockCopy(data, 0, destination, offset, data.Length);
+            offset += data.Length;
+        }
+
+        private static void WriteInt64(
+            byte[] destination,
+            ref int offset,
+            long value)
+        {
+            byte[] data = BitConverter.GetBytes(value);
+            Buffer.BlockCopy(data, 0, destination, offset, data.Length);
+            offset += data.Length;
+        }
+
+        private static void WriteDouble(
+            byte[] destination,
+            ref int offset,
+            double value)
+        {
+            byte[] data = BitConverter.GetBytes(value);
+            Buffer.BlockCopy(data, 0, destination, offset, data.Length);
+            offset += data.Length;
+        }
+
+        private static void WriteDoubleArray(
+            byte[] destination,
+            ref int offset,
+            double[] values)
+        {
+            if (values == null)
+                return;
+
+            for (int i = 0; i < values.Length; i++)
+                WriteDouble(destination, ref offset, values[i]);
+        }
+
+        private void SaveResultCsv(
+            sSaveResultBin result,
+            bool pseudoOMM,
+            int frameCnt)
+        {
+            DateTime dt = DateTime.Now;
+
+            string dir = Path.Combine(
+                "C:\\CSHTest\\Data",
+                dt.Year.ToString(),
+                dt.Month.ToString(),
+                dt.Day.ToString(),
+                "A_RData");
+
+            if (!Directory.Exists(dir))
+                Directory.CreateDirectory(dir);
+
+            string path = Path.Combine(
+                dir,
+                string.Format(
+                    "ActroRawData_{0}_{1}.csv",
+                    frameCnt,
+                    DateTime.Now.ToString("HHmmss")));
+
+            using (StreamWriter wr = new StreamWriter(path))
+            {
+                if (pseudoOMM)
+                {
+                    wr.WriteLine(
+                        "X,Y,Z,TX,TY,TZ,CompTX,CompTY,CompTZ," +
+                        "OmmX,OmmY,OmmZ,OmmTZ," +
+                        "OmmrX,OmmrY,OmmrZ,OmmrTZ");
+                }
+                else
+                {
+                    wr.WriteLine(
+                        "X,Y,Z,TX,TY,TZ,CompTX,CompTY,CompTZ");
+                }
+
+                for (int i = 0; i < frameCnt; i++)
+                {
+                    StringBuilder sb = new StringBuilder();
+
+                    AppendCsv(sb, result.X[i]);
+                    AppendCsv(sb, result.Y[i]);
+                    AppendCsv(sb, result.Z[i]);
+                    AppendCsv(sb, result.TX[i]);
+                    AppendCsv(sb, result.TY[i]);
+                    AppendCsv(sb, result.TZ[i]);
+                    AppendCsv(sb, result.CompTX[i]);
+                    AppendCsv(sb, result.CompTY[i]);
+                    AppendCsv(sb, result.CompTZ[i]);
+
+                    if (pseudoOMM)
+                    {
+                        AppendCsv(sb, result.OmmX[i]);
+                        AppendCsv(sb, result.OmmY[i]);
+                        AppendCsv(sb, result.OmmZ[i]);
+                        AppendCsv(sb, result.OmmTZ[i]);
+                        AppendCsv(sb, result.OmmrX[i]);
+                        AppendCsv(sb, result.OmmrY[i]);
+                        AppendCsv(sb, result.OmmrZ[i]);
+                        AppendCsv(sb, result.OmmrTZ[i]);
+                    }
+
+                    wr.WriteLine(sb.ToString());
+                }
+            }
+        }
+
+        private static void AppendCsv(StringBuilder sb, double value)
+        {
+            if (sb.Length > 0)
+                sb.Append(',');
+
+            sb.Append(value.ToString("0.00", CultureInfo.InvariantCulture));
         }
 
         public byte[] MakeMarkShift()
         {
-            byte[] dataBuf = new byte[8 * 6];
-            int curCount = 0;
+            byte[] dataBuf = new byte[sizeof(double) * 6];
+            int offset = 0;
 
-            void put(double v)
-            {
-                var data = BitConverter.GetBytes(v);
-                Array.Copy(data, 0, dataBuf, curCount, data.Length);
-                curCount += data.Length;
-            }
+            WriteDouble(dataBuf, ref offset, 1.1);
+            WriteDouble(dataBuf, ref offset, 2.2);
+            WriteDouble(dataBuf, ref offset, 3.3);
+            WriteDouble(dataBuf, ref offset, 4.4);
+            WriteDouble(dataBuf, ref offset, 5.5);
+            WriteDouble(dataBuf, ref offset, 6.6);
 
-            put(1.1); put(2.2); put(3.3); put(4.4); put(5.5); put(6.6);
             return dataBuf;
         }
 
-        // === 패치된 수신 핸들러 (FrameReceivedEventArgs 사용) ===
-        private void Network_FrameReceived(object sender, Network.FrameReceivedEventArgs e)
+        private void Network_FrameReceived(
+            object sender,
+            Network.FrameReceivedEventArgs e)
         {
-            var arry = ParseFrame(e.Frame);
-            if (arry.Length == 0) return;
+            string[] arry = ParseFrame(e.Frame);
+
+            if (arry.Length == 0)
+                return;
 
             string cmd = arry[0];
 
             switch (cmd)
             {
                 case "P_S":
-                    UI(() => AddViewLog("P_S Recieve"));
-                    break;
-
-                case "R_S": // Request Inspection
                     {
-                        if (arry.Length < 2)
-                        {
-                            UI(() => AddViewLog("[WARN] R_S missing arg"));
+                        int value = 0;
+
+                        _pseudoOMM =
+                            arry.Length > 1 &&
+                            int.TryParse(arry[1], out value) &&
+                            value == 17;
+
+                        int dataCount =
+                            _pseudoOMM ? 17 : 9;
+
+                        UI(() =>
+                            AddViewLog(
+                                string.Format(
+                                    "P_S Receive, Data Count : {0}",
+                                    dataCount)));
+
+                        break;
+                    }
+                case "R_S":
+                    {
+                        int frameCnt;
+                        if (!TryGetFrameCount(arry, "R_S", out frameCnt))
                             break;
-                        }
-                        if (!int.TryParse(arry[1], out var frmCnt))
-                        {
-                            UI(() => AddViewLog("[WARN] R_S arg parse fail"));
-                            break;
-                        }
 
-                        UI(() => AddViewLog($"[{RunNum++}] - R_S Recieve, trg :{frmCnt}"));
+                        UI(() => AddViewLog(
+                            string.Format(
+                                "[{0}] - R_S Receive, trg :{1}",
+                                RunNum++,
+                                frameCnt)));
 
-                        byte[] sDatabuffer = MakeSaveResult(frmCnt);
-                        var head = Encoding.ASCII.GetBytes($"A_R@{frmCnt}@");
-                        var tail = Encoding.ASCII.GetBytes("@\r\n");
-                        var sendBuf = new byte[head.Length + sDatabuffer.Length + tail.Length];
-
-                        Array.Copy(head, 0, sendBuf, 0, head.Length);
-                        Array.Copy(sDatabuffer, 0, sendBuf, head.Length, sDatabuffer.Length);
-                        Array.Copy(tail, 0, sendBuf, head.Length + sDatabuffer.Length, tail.Length);
-
-                        Network.SendData(sendBuf);
+                        SendAR(e.Client, frameCnt);
                         break;
                     }
 
-                case "R_C": // Request Continuous Inspection
+                case "R_C":
                     {
-                        if (arry.Length < 2)
-                        {
-                            UI(() => AddViewLog("[WARN] R_C missing arg"));
+                        int frameCnt;
+                        if (!TryGetFrameCount(arry, "R_C", out frameCnt))
                             break;
-                        }
-                        if (!int.TryParse(arry[1], out var frmCnt))
-                        {
-                            UI(() => AddViewLog("[WARN] R_C arg parse fail"));
-                            break;
-                        }
 
                         Thread.Sleep(1);
-                        UI(() => AddViewLog($"[{RunNum++}] - R_C Recieve, trg :{frmCnt}"));
 
-                        byte[] sDatabuffer = MakeSaveResult(frmCnt);
-                        var head = Encoding.ASCII.GetBytes($"A_R@{frmCnt}@");
-                        var tail = Encoding.ASCII.GetBytes("@\r\n");
-                        var sendBuf = new byte[head.Length + sDatabuffer.Length + tail.Length];
+                        UI(() => AddViewLog(
+                            string.Format(
+                                "[{0}] - R_C Receive, trg :{1}",
+                                RunNum++,
+                                frameCnt)));
 
-                        Array.Copy(head, 0, sendBuf, 0, head.Length);
-                        Array.Copy(sDatabuffer, 0, sendBuf, head.Length, sDatabuffer.Length);
-                        Array.Copy(tail, 0, sendBuf, head.Length + sDatabuffer.Length, tail.Length);
-
-                        Network.SendData(sendBuf);
+                        SendAR(e.Client, frameCnt);
                         break;
                     }
 
-                case "D_S": // Detect Shift Length -> A_D@<len>@<data>@\r\n
+                case "D_S":
                     {
-                        UI(() => AddViewLog("D_S Recieve=="));
+                        UI(() => AddViewLog("D_S Receive"));
 
                         byte[] data = MakeMarkShift();
-                        var head = Encoding.ASCII.GetBytes("A_D@6@");
-                        var tail = Encoding.ASCII.GetBytes("@\r\n");
-                        var sendBuf = new byte[head.Length + data.Length + tail.Length];
+                        byte[] head = Encoding.ASCII.GetBytes("A_D@6@");
+                        byte[] tail = Encoding.ASCII.GetBytes("@\r\n");
+                        byte[] sendBuf =
+                            new byte[head.Length + data.Length + tail.Length];
 
-                        Array.Copy(head, 0, sendBuf, 0, head.Length);
-                        Array.Copy(data, 0, sendBuf, head.Length, data.Length);
-                        Array.Copy(tail, 0, sendBuf, head.Length + data.Length, tail.Length);
+                        Buffer.BlockCopy(head, 0, sendBuf, 0, head.Length);
+                        Buffer.BlockCopy(data, 0, sendBuf, head.Length, data.Length);
+                        Buffer.BlockCopy(
+                            tail,
+                            0,
+                            sendBuf,
+                            head.Length + data.Length,
+                            tail.Length);
 
                         UI(() => AddViewLog("A_D Send"));
-                        Network.SendData(sendBuf);
+                        Network.SendDataToClient(e.Client, sendBuf);
                         break;
                     }
 
@@ -394,17 +595,24 @@ namespace CSHServer
                         {
                             ClearAllLog();
                             RunNum = 0;
-                            byte[] sDatabuffer = Encoding.ASCII.GetBytes("A_M@" + "3" + "@\r\n");
                             AddViewLog("Mark ID : 3 Send");
-                            Network.SendData(sDatabuffer);
                         });
+
+                        byte[] sendBuf =
+                            Encoding.ASCII.GetBytes("A_M@3@\r\n");
+
+                        Network.SendDataToClient(e.Client, sendBuf);
                         break;
                     }
 
                 case "B_U":
                     {
-                        if (arry.Length >= 2 && int.TryParse(arry[1], out var val))
-                            UI(() => AddViewLog(val == 0 ? "Base Down" : "Base Up"));
+                        int val;
+                        if (arry.Length >= 2 && int.TryParse(arry[1], out val))
+                        {
+                            UI(() => AddViewLog(
+                                val == 0 ? "Base Down" : "Base Up"));
+                        }
                         break;
                     }
 
@@ -413,28 +621,128 @@ namespace CSHServer
                 case "C_L":
                 case "D_L":
                     {
-                        if (arry.Length >= 2 && int.TryParse(arry[1], out var val))
+                        int val;
+                        if (arry.Length >= 2 && int.TryParse(arry[1], out val))
                         {
-                            string msg =
-                                cmd == "P_L" ? (val == 0 ? "Pogo Pin Unload" : "Pogo Pin load") :
-                                cmd == "S_L" ? (val == 0 ? "Side Push Unload" : "Side Push load") :
-                                cmd == "C_L" ? (val == 0 ? "Cam Side Push Unload" : "Cam Side Push load") :
-                                               (val == 0 ? "All Dln Unload" : "All Dln load");
+                            string msg;
+
+                            if (cmd == "P_L")
+                                msg = val == 0 ? "Pogo Pin Unload" : "Pogo Pin load";
+                            else if (cmd == "S_L")
+                                msg = val == 0 ? "Side Push Unload" : "Side Push load";
+                            else if (cmd == "C_L")
+                                msg = val == 0 ? "Cam Side Push Unload" : "Cam Side Push load";
+                            else
+                                msg = val == 0 ? "All Dln Unload" : "All Dln load";
+
                             UI(() => AddViewLog(msg));
                         }
                         break;
                     }
 
                 case "A_P":
-                    UI(() => AddViewLog("A_P Recieve,"));
+                    UI(() => AddViewLog("A_P Receive"));
                     break;
 
                 case "A_C":
                 case "A_H":
                 case "A_G":
-                    // TODO: 필요 시 동일 패턴으로 TryParse & 처리 추가
                     break;
             }
+        }
+
+        private bool TryGetFrameCount(
+            string[] arry,
+            string cmd,
+            out int frameCnt)
+        {
+            frameCnt = 0;
+
+            if (arry.Length < 2)
+            {
+                string msg =
+                    string.Format(
+                        "[WARN] {0} missing arg",
+                        cmd);
+
+                UI(() => AddViewLog(msg));
+
+                return false;
+            }
+
+            if (!int.TryParse(arry[1], out frameCnt))
+            {
+                string msg =
+                    string.Format(
+                        "[WARN] {0} arg parse fail",
+                        cmd);
+
+                UI(() => AddViewLog(msg));
+
+                return false;
+            }
+
+            if (frameCnt <= 0 ||
+                frameCnt > MaxFrameCount)
+            {
+                string msg =
+                    string.Format(
+                        "[WARN] {0} invalid frame count : {1}",
+                        cmd,
+                        frameCnt);
+
+                UI(() => AddViewLog(msg));
+
+                return false;
+            }
+
+            return true;
+        }
+
+        private void SendAR(TcpClient client, int frameCnt)
+        {
+            byte[] payload =
+                MakeSaveResult(
+                    frameCnt,
+                    _pseudoOMM,
+                    _oisOption);
+
+            byte[] head =
+                Encoding.ASCII.GetBytes(
+                    string.Format("A_R@{0}@", frameCnt));
+
+            byte[] tail = Encoding.ASCII.GetBytes("@\r\n");
+
+            byte[] sendBuf =
+                new byte[
+                    head.Length +
+                    payload.Length +
+                    tail.Length];
+
+            Buffer.BlockCopy(head, 0, sendBuf, 0, head.Length);
+            Buffer.BlockCopy(
+                payload,
+                0,
+                sendBuf,
+                head.Length,
+                payload.Length);
+            Buffer.BlockCopy(
+                tail,
+                0,
+                sendBuf,
+                head.Length + payload.Length,
+                tail.Length);
+
+            UI(() => AddViewLog(
+                string.Format(
+                    "A_R Send : Frame={0}, DataCnt={1}, OIS={2}, Bytes={3}",
+                    frameCnt,
+                    _pseudoOMM ? 17 : 9,
+                    _oisOption,
+                    sendBuf.Length)));
+
+            // 요청을 보낸 Client에게만 응답한다.
+            Network.SendDataToClient(client, sendBuf);
         }
 
         private void btnClear_Click(object sender, EventArgs e)

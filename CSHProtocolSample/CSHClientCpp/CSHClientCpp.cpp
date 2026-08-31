@@ -1,0 +1,468 @@
+﻿#include "NetworkClient.h"
+
+#include <chrono>
+#include <cstring>
+#include <ctime>
+#include <iomanip>
+#include <iostream>
+#include <sstream>
+#include <thread>
+#include <vector>
+
+const bool OIS_OPTION = true;
+
+// ============================================================
+// Binary Reader
+// ============================================================
+
+int32_t ReadInt32LE(const std::vector<uint8_t>& buf, size_t& offset)
+{
+    int32_t value = 0;
+    std::memcpy(&value, buf.data() + offset, sizeof(value));
+    offset += sizeof(value);
+    return value;
+}
+
+int64_t ReadInt64LE(const std::vector<uint8_t>& buf, size_t& offset)
+{
+    int64_t value = 0;
+    std::memcpy(&value, buf.data() + offset, sizeof(value));
+    offset += sizeof(value);
+    return value;
+}
+
+double ReadDoubleLE(const std::vector<uint8_t>& buf, size_t& offset)
+{
+    double value = 0.0;
+    std::memcpy(&value, buf.data() + offset, sizeof(value));
+    offset += sizeof(value);
+    return value;
+}
+
+std::vector<double> ReadArray(const std::vector<uint8_t>& buf, size_t& offset, int count)
+{
+    std::vector<double> result(count);
+    for (int i = 0; i < count; i++) result[i] = ReadDoubleLE(buf, offset);
+    return result;
+}
+
+// ============================================================
+// Time
+// ============================================================
+
+std::string UnixTimeToString(int64_t unixTime)
+{
+    std::time_t t = static_cast<std::time_t>(unixTime);
+    std::tm tmLocal{};
+
+    localtime_s(&tmLocal, &t);
+
+    std::ostringstream ss;
+    ss << std::put_time(&tmLocal, "%Y-%m-%d %H:%M:%S");
+
+    return ss.str();
+}
+
+// ============================================================
+// A_D Parser
+// ============================================================
+
+void ParseAD(const std::vector<uint8_t>& frame, size_t firstAt)
+{
+    auto secondIt = std::find(frame.begin() + firstAt + 1, frame.end(), static_cast<uint8_t>('@'));
+    if (secondIt == frame.end()) return;
+
+    size_t secondAt = static_cast<size_t>(std::distance(frame.begin(), secondIt));
+    std::string countStr(frame.begin() + firstAt + 1, frame.begin() + secondAt);
+
+    int count = 0;
+
+    try { count = std::stoi(countStr); }
+    catch (...) { std::cout << "[WARN] A_D count parse fail" << std::endl; return; }
+
+    size_t tailIdx = frame.size() - 3;
+    size_t dataStart = secondAt + 1;
+    size_t payloadLen = tailIdx - dataStart;
+
+    if (payloadLen % sizeof(double) != 0)
+    {
+        std::cout << "[WARN] A_D payload size(" << payloadLen << ") not multiple of 8" << std::endl;
+        return;
+    }
+
+    int actual = static_cast<int>(payloadLen / sizeof(double));
+
+    if (actual != count) std::cout << "[WARN] A_D count mismatch header(" << count << ") != actual(" << actual << ")" << std::endl;
+
+    std::vector<double> values(actual);
+    size_t offset = dataStart;
+
+    for (int i = 0; i < actual; i++)
+    {
+        std::memcpy(&values[i], frame.data() + offset, sizeof(double));
+        offset += sizeof(double);
+    }
+
+    std::cout << "A_D Receive (count=" << count << ", doubles=" << actual << ")" << std::endl;
+
+    std::cout << std::fixed << std::setprecision(3);
+
+    if (actual == 6)
+    {
+        std::cout << "  X=" << values[0] << ", Y=" << values[1] << ", Z=" << values[2]
+            << ", TX=" << values[3] << ", TY=" << values[4] << ", TZ=" << values[5] << std::endl;
+    }
+    else
+    {
+        for (int i = 0; i < actual; i++) std::cout << "  [" << i << "] " << values[i] << std::endl;
+    }
+}
+
+// ============================================================
+// A_R Parser
+// ============================================================
+
+void ParseAR(const std::vector<uint8_t>& frame, size_t firstAt)
+{
+    auto secondIt = std::find(frame.begin() + firstAt + 1, frame.end(), static_cast<uint8_t>('@'));
+    if (secondIt == frame.end()) return;
+
+    size_t secondAt = static_cast<size_t>(std::distance(frame.begin(), secondIt));
+    std::string frameCountStr(frame.begin() + firstAt + 1, frame.begin() + secondAt);
+
+    int frmCnt = 0;
+
+    try { frmCnt = std::stoi(frameCountStr); }
+    catch (...) { std::cout << "[WARN] A_R frameCount parse fail" << std::endl; return; }
+
+    if (frmCnt <= 0) return;
+
+    size_t tailIdx = frame.size() - 3;
+    size_t dataStart = secondAt + 1;
+    size_t payloadLen = tailIdx - dataStart;
+
+    const size_t HEADER_SIZE = 44;
+
+    if (payloadLen < HEADER_SIZE)
+    {
+        std::cout << "[WARN] A_R payload too small (" << payloadLen << ")" << std::endl;
+        return;
+    }
+
+    std::vector<uint8_t> p(frame.begin() + dataStart, frame.begin() + tailIdx);
+    size_t offset = 0;
+
+    // ========================================================
+    // 44 Byte Header
+    // ========================================================
+
+    int64_t sTime = ReadInt64LE(p, offset);
+    int32_t frameCt = ReadInt32LE(p, offset);
+    double fps = ReadDoubleLE(p, offset);
+    double ledL = ReadDoubleLE(p, offset);
+    double ledR = ReadDoubleLE(p, offset);
+    double testTime = ReadDoubleLE(p, offset);
+
+    if (frameCt != frmCnt)
+    {
+        std::cout << "[WARN] A_R frameCount mismatch header(" << frmCnt << ") != payload(" << frameCt << ")" << std::endl;
+    }
+
+    size_t arrayDataBytes = payloadLen - HEADER_SIZE;
+    size_t oneArrayBytes = static_cast<size_t>(frmCnt) * sizeof(double);
+
+    if (oneArrayBytes == 0 || arrayDataBytes % oneArrayBytes != 0)
+    {
+        std::cout << "[WARN] A_R payload size invalid. Payload=" << payloadLen << ", Frame=" << frmCnt << std::endl;
+        return;
+    }
+
+    int arrayCount = static_cast<int>(arrayDataBytes / oneArrayBytes);
+
+    if (arrayCount != 9 && arrayCount != 17)
+    {
+        std::cout << "[WARN] A_R unknown data count = " << arrayCount << std::endl;
+        return;
+    }
+
+    bool pseudoOMM = (arrayCount == 17);
+
+    // ========================================================
+    // X / Y / Z
+    // ========================================================
+
+    std::vector<double> X = ReadArray(p, offset, frmCnt);
+    std::vector<double> Y = ReadArray(p, offset, frmCnt);
+    std::vector<double> Z = ReadArray(p, offset, frmCnt);
+
+    std::vector<double> TX, TY, TZ;
+    std::vector<double> CoX, CoY, CoZ;
+
+    // ========================================================
+    // OIS Option
+    // ========================================================
+
+    if (OIS_OPTION)
+    {
+        CoX = ReadArray(p, offset, frmCnt);
+        CoY = ReadArray(p, offset, frmCnt);
+        CoZ = ReadArray(p, offset, frmCnt);
+
+        TX = ReadArray(p, offset, frmCnt);
+        TY = ReadArray(p, offset, frmCnt);
+        TZ = ReadArray(p, offset, frmCnt);
+    }
+    else
+    {
+        TX = ReadArray(p, offset, frmCnt);
+        TY = ReadArray(p, offset, frmCnt);
+        TZ = ReadArray(p, offset, frmCnt);
+
+        CoX = ReadArray(p, offset, frmCnt);
+        CoY = ReadArray(p, offset, frmCnt);
+        CoZ = ReadArray(p, offset, frmCnt);
+    }
+
+    // ========================================================
+    // Pseudo OMM
+    // ========================================================
+
+    std::vector<double> OmmX, OmmY, OmmZ, OmmTZ;
+    std::vector<double> OmmrX, OmmrY, OmmrZ, OmmrTZ;
+
+    if (pseudoOMM)
+    {
+        OmmX = ReadArray(p, offset, frmCnt);
+        OmmY = ReadArray(p, offset, frmCnt);
+        OmmZ = ReadArray(p, offset, frmCnt);
+        OmmTZ = ReadArray(p, offset, frmCnt);
+
+        OmmrX = ReadArray(p, offset, frmCnt);
+        OmmrY = ReadArray(p, offset, frmCnt);
+        OmmrZ = ReadArray(p, offset, frmCnt);
+        OmmrTZ = ReadArray(p, offset, frmCnt);
+    }
+
+    if (offset != payloadLen)
+    {
+        std::cout << "[WARN] A_R payload parsing mismatch. Read=" << offset << ", Total=" << payloadLen << std::endl;
+    }
+
+    // ========================================================
+    // Header Log - C# Client와 동일
+    // ========================================================
+
+    std::cout << std::fixed;
+
+    std::cout << "A_R Receive" << std::endl;
+    std::cout << "  Frame     = " << frmCnt << std::endl;
+    std::cout << "  FPS       = " << std::setprecision(2) << fps << std::endl;
+    std::cout << "  LED Left  = " << std::setprecision(2) << ledL << std::endl;
+    std::cout << "  LED Right = " << std::setprecision(2) << ledR << std::endl;
+    std::cout << "  Test Time = " << std::setprecision(3) << testTime << std::endl;
+    std::cout << "  Data Cnt  = " << arrayCount << std::endl;
+    std::cout << "  PseudoOMM = " << (pseudoOMM ? "True" : "False") << std::endl;
+    std::cout << "  Trigger   = " << UnixTimeToString(sTime) << std::endl;
+
+    // ========================================================
+    // Frame Data - C# Client와 동일
+    // ========================================================
+
+    std::cout << std::setprecision(2);
+
+    for (int i = 0; i < frmCnt; i++)
+    {
+        if (pseudoOMM)
+        {
+            std::cout << "[" << i << "] "
+                << "X=" << X[i] << ", "
+                << "Y=" << Y[i] << ", "
+                << "Z=" << Z[i] << ", "
+                << "TX=" << TX[i] << ", "
+                << "TY=" << TY[i] << ", "
+                << "TZ=" << TZ[i] << ", "
+                << "CoX=" << CoX[i] << ", "
+                << "CoY=" << CoY[i] << ", "
+                << "CoZ=" << CoZ[i] << ", "
+                << "OmmX=" << OmmX[i] << ", "
+                << "OmmY=" << OmmY[i] << ", "
+                << "OmmZ=" << OmmZ[i] << ", "
+                << "OmmTZ=" << OmmTZ[i] << ", "
+                << "OmmrX=" << OmmrX[i] << ", "
+                << "OmmrY=" << OmmrY[i] << ", "
+                << "OmmrZ=" << OmmrZ[i] << ", "
+                << "OmmrTZ=" << OmmrTZ[i] << std::endl;
+        }
+        else
+        {
+            std::cout << "[" << i << "] "
+                << "X=" << X[i] << ", "
+                << "Y=" << Y[i] << ", "
+                << "Z=" << Z[i] << ", "
+                << "TX=" << TX[i] << ", "
+                << "TY=" << TY[i] << ", "
+                << "TZ=" << TZ[i] << ", "
+                << "CoX=" << CoX[i] << ", "
+                << "CoY=" << CoY[i] << ", "
+                << "CoZ=" << CoZ[i] << std::endl;
+        }
+    }
+}
+
+// ============================================================
+// Frame
+// ============================================================
+
+void ProcessFrame(const std::vector<uint8_t>& frame)
+{
+    auto firstIt = std::find(frame.begin(), frame.end(), static_cast<uint8_t>('@'));
+
+    if (firstIt == frame.end())
+    {
+        std::string line(frame.begin(), frame.end());
+        while (!line.empty() && (line.back() == '\r' || line.back() == '\n')) line.pop_back();
+
+        std::cout << "RX: " << line << std::endl;
+        return;
+    }
+
+    size_t firstAt = static_cast<size_t>(std::distance(frame.begin(), firstIt));
+    std::string cmd(frame.begin(), frame.begin() + firstAt);
+
+    if (cmd == "A_S") return;
+
+    if (cmd == "A_D")
+    {
+        ParseAD(frame, firstAt);
+        return;
+    }
+
+    if (cmd == "A_R")
+    {
+        ParseAR(frame, firstAt);
+        return;
+    }
+
+    if (cmd == "A_M")
+    {
+        auto secondIt = std::find(frame.begin() + firstAt + 1, frame.end(), static_cast<uint8_t>('@'));
+
+        if (secondIt != frame.end())
+        {
+            size_t secondAt = static_cast<size_t>(std::distance(frame.begin(), secondIt));
+            std::string markId(frame.begin() + firstAt + 1, frame.begin() + secondAt);
+
+            std::cout << "A_M Receive (Mark ID = " << markId << ")" << std::endl;
+        }
+
+        return;
+    }
+
+    std::string line(frame.begin(), frame.end());
+    while (!line.empty() && (line.back() == '\r' || line.back() == '\n')) line.pop_back();
+
+    std::cout << "RX: " << line << std::endl;
+}
+void TestNormalMode(NetworkClient& client, int frameCount)
+{
+    std::cout << std::endl;
+    std::cout << "===== Normal Mode Test =====" << std::endl;
+
+    // P_S@9@\r\n
+    client.SendCommand("P_S", { "9" });
+
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+
+    // R_S@<frameCount>@\r\n
+    client.SendCommand("R_S", { std::to_string(frameCount) });
+}
+
+void TestPseudoOMMMode(NetworkClient& client, int frameCount)
+{
+    std::cout << std::endl;
+    std::cout << "===== Pseudo OMM Mode Test =====" << std::endl;
+
+    // P_S@17@\r\n
+    client.SendCommand("P_S", { "17" });
+
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+
+    // R_S@<frameCount>@\r\n
+    client.SendCommand("R_S", { std::to_string(frameCount) });
+}
+// ============================================================
+// Main
+// ============================================================
+
+int main()
+{
+    NetworkClient client;
+
+    client.SetLogCallback([](const std::string& msg)
+        {
+            std::cout << msg << std::endl;
+        });
+
+    client.SetFrameCallback([](const std::vector<uint8_t>& frame)
+        {
+            ProcessFrame(frame);
+        });
+
+    if (!client.Start("127.0.0.1", 5000))
+    {
+        std::cout << "Client Start Fail" << std::endl;
+        return 0;
+    }
+
+    std::cout << "Waiting Server..." << std::endl;
+
+    while (!client.IsConnected()) std::this_thread::sleep_for(std::chrono::milliseconds(100));
+
+    while (true)
+    {
+        std::cout << std::endl;
+        std::cout << "================================" << std::endl;
+        std::cout << " CSH TCP/IP Client Sample" << std::endl;
+        std::cout << "================================" << std::endl;
+        std::cout << " 1. Normal Mode      (9 Data)" << std::endl;
+        std::cout << " 2. Pseudo OMM Mode  (17 Data)" << std::endl;
+        std::cout << " 0. Exit" << std::endl;
+        std::cout << "================================" << std::endl;
+        std::cout << "Select : ";
+
+        int menu = 0;
+        std::cin >> menu;
+
+        if (menu == 0) break;
+
+        int frameCount = 10;
+
+        std::cout << "Frame Count : ";
+        std::cin >> frameCount;
+
+        if (frameCount <= 0)
+        {
+            std::cout << "Invalid Frame Count" << std::endl;
+            continue;
+        }
+
+        switch (menu)
+        {
+        case 1:
+            TestNormalMode(client, frameCount);
+            break;
+
+        case 2:
+            TestPseudoOMMMode(client, frameCount);
+            break;
+
+        default:
+            std::cout << "Invalid Menu" << std::endl;
+            break;
+        }
+    }
+
+    client.Stop();
+
+    return 0;
+}

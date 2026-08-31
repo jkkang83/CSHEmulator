@@ -42,6 +42,7 @@
             this.btnSendDS = new System.Windows.Forms.Button();
             this.btnSendMS = new System.Windows.Forms.Button();
             this.btnClear = new System.Windows.Forms.Button();
+            this.btnSendPS17 = new System.Windows.Forms.Button();
             this.SuspendLayout();
             // 
             // txtLog
@@ -117,9 +118,9 @@
             this.btnSendPS.Font = new System.Drawing.Font("Arial", 9.75F, System.Drawing.FontStyle.Bold);
             this.btnSendPS.Location = new System.Drawing.Point(12, 57);
             this.btnSendPS.Name = "btnSendPS";
-            this.btnSendPS.Size = new System.Drawing.Size(146, 56);
+            this.btnSendPS.Size = new System.Drawing.Size(69, 56);
             this.btnSendPS.TabIndex = 199;
-            this.btnSendPS.Text = "P_S";
+            this.btnSendPS.Text = "P_S@9";
             this.btnSendPS.UseVisualStyleBackColor = true;
             this.btnSendPS.Click += new System.EventHandler(this.btnSendPS_Click);
             // 
@@ -200,11 +201,23 @@
             this.btnClear.UseVisualStyleBackColor = true;
             this.btnClear.Click += new System.EventHandler(this.btnClear_Click);
             // 
+            // btnSendPS17
+            // 
+            this.btnSendPS17.Font = new System.Drawing.Font("Arial", 9.75F, System.Drawing.FontStyle.Bold);
+            this.btnSendPS17.Location = new System.Drawing.Point(93, 57);
+            this.btnSendPS17.Name = "btnSendPS17";
+            this.btnSendPS17.Size = new System.Drawing.Size(69, 56);
+            this.btnSendPS17.TabIndex = 207;
+            this.btnSendPS17.Text = "P_S@17";
+            this.btnSendPS17.UseVisualStyleBackColor = true;
+            this.btnSendPS17.Click += new System.EventHandler(this.btnSendPS17_Click);
+            // 
             // Form1
             // 
             this.AutoScaleDimensions = new System.Drawing.SizeF(7F, 12F);
             this.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font;
             this.ClientSize = new System.Drawing.Size(826, 555);
+            this.Controls.Add(this.btnSendPS17);
             this.Controls.Add(this.btnClear);
             this.Controls.Add(this.btnSendMS);
             this.Controls.Add(this.btnSendDS);
@@ -242,6 +255,7 @@
         private System.Windows.Forms.Button btnSendDS;
         private System.Windows.Forms.Button btnSendMS;
         private System.Windows.Forms.Button btnClear;
+        private System.Windows.Forms.Button btnSendPS17;
     }
 }
 

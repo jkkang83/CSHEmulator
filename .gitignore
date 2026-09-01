@@ -58,3 +58,4 @@ Thumbs.db
 #Folder
 .vs/
 **/obj/
+CSHProtocolSample/CSHClientCpp/x64/

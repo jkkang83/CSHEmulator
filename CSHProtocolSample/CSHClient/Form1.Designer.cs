@@ -177,6 +177,7 @@
             this.btnSendDS.TabIndex = 204;
             this.btnSendDS.Text = "D_S";
             this.btnSendDS.UseVisualStyleBackColor = true;
+            this.btnSendDS.Visible = false;
             this.btnSendDS.Click += new System.EventHandler(this.btnSendDS_Click);
             // 
             // btnSendMS
@@ -188,6 +189,7 @@
             this.btnSendMS.TabIndex = 205;
             this.btnSendMS.Text = "M_S";
             this.btnSendMS.UseVisualStyleBackColor = true;
+            this.btnSendMS.Visible = false;
             this.btnSendMS.Click += new System.EventHandler(this.btnSendMS_Click);
             // 
             // btnClear

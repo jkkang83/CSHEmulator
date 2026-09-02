@@ -1,10 +1,12 @@
 ﻿#include "NetworkClient.h"
 
 #include <chrono>
+#include <condition_variable>
 #include <cstring>
 #include <ctime>
 #include <iomanip>
 #include <iostream>
+#include <mutex>
 #include <sstream>
 #include <thread>
 #include <vector>
@@ -398,14 +400,24 @@ int main()
 {
     NetworkClient client;
 
+    std::mutex frameMutex;
+    std::condition_variable frameCv;
+    bool frameReady = false;
+
     client.SetLogCallback([](const std::string& msg)
         {
             std::cout << msg << std::endl;
         });
 
-    client.SetFrameCallback([](const std::vector<uint8_t>& frame)
+    client.SetFrameCallback([&](const std::vector<uint8_t>& frame)
         {
             ProcessFrame(frame);
+
+            {
+                std::lock_guard<std::mutex> lock(frameMutex);
+                frameReady = true;
+            }
+            frameCv.notify_one();
         });
 
     if (!client.Start("127.0.0.1", 5000))
@@ -446,6 +458,11 @@ int main()
             continue;
         }
 
+        {
+            std::lock_guard<std::mutex> lock(frameMutex);
+            frameReady = false;
+        }
+
         switch (menu)
         {
         case 1:
@@ -459,6 +476,12 @@ int main()
         default:
             std::cout << "Invalid Menu" << std::endl;
             break;
+        }
+
+        if (menu == 1 || menu == 2)
+        {
+            std::unique_lock<std::mutex> lock(frameMutex);
+            frameCv.wait(lock, [&] { return frameReady; });
         }
     }
 

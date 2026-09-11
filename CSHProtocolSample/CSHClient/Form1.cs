@@ -500,7 +500,12 @@ namespace CSHClient
                     AddViewLog($"A_M Receive (Mark ID = {markId})\r\n");
                     return;
                 }
-
+                // ----------------- A_V -----------------
+                if (cmd == "A_V")
+                {
+                    AddViewLog("A_V Receive - Image Save Complete\r\n");
+                    return;
+                }
                 // ----------------- Fallback ASCII -----------------
                 if (crlf >= 0)
                 {
@@ -580,6 +585,32 @@ namespace CSHClient
         private void btnClear_Click(object sender, EventArgs e)
         {
             UI(() => txtLog.Clear());
+        }
+
+        private async void btnSendRV_Click(object sender, EventArgs e)
+        {
+            if (_client == null) return;
+
+            int startIndex = 3;
+            int endIndex = 50;
+            string barcode = "ABCD1234";
+            string sweepName = "CL_LAMP";
+
+            string cmd = string.Format(
+                "R_V@{0}@{1}@{2}@{3}",
+                startIndex,
+                endIndex,
+                barcode,
+                sweepName);
+
+            await _client.SendCmdAsync(cmd);
+
+            AddViewLog(string.Format(
+                "R_V Send, Start:{0}, End:{1}, Barcode:{2}, Sweep:{3}\r\n",
+                startIndex,
+                endIndex,
+                barcode,
+                sweepName));
         }
     }
 }

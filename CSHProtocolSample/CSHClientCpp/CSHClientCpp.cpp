@@ -360,6 +360,13 @@ void ProcessFrame(const std::vector<uint8_t>& frame)
         return;
     }
 
+    // ----------------- A_V -----------------
+    if (cmd == "A_V")
+    {
+        std::cout << "A_V Receive - Image Save Complete" << std::endl;
+        return;
+    }
+
     std::string line(frame.begin(), frame.end());
     while (!line.empty() && (line.back() == '\r' || line.back() == '\n')) line.pop_back();
 
@@ -391,6 +398,29 @@ void TestPseudoOMMMode(NetworkClient& client, int frameCount)
 
     // R_S@<frameCount>@\r\n
     client.SendCommand("R_S", { std::to_string(frameCount) });
+}
+void TestVisionSave(NetworkClient& client)
+{
+    int startIndex = 3;
+    int endIndex = 50;
+    std::string barcode = "ABCD1234";
+    std::string sweepName = "CL_LAMP";
+
+    std::cout << std::endl;
+    std::cout << "===== Vision Image Save Test =====" << std::endl;
+
+    std::cout << "R_V Send, Start:" << startIndex
+        << ", End:" << endIndex
+        << ", Barcode:" << barcode
+        << ", Sweep:" << sweepName << std::endl;
+
+    client.SendCommand("R_V",
+        {
+            std::to_string(startIndex),
+            std::to_string(endIndex),
+            barcode,
+            sweepName
+        });
 }
 // ============================================================
 // Main
@@ -438,6 +468,7 @@ int main()
         std::cout << "================================" << std::endl;
         std::cout << " 1. Normal Mode      (9 Data)" << std::endl;
         std::cout << " 2. Pseudo OMM Mode  (17 Data)" << std::endl;
+        std::cout << " 3. Vision Image Save (R_V)" << std::endl;
         std::cout << " 0. Exit" << std::endl;
         std::cout << "================================" << std::endl;
         std::cout << "Select : ";
@@ -449,13 +480,16 @@ int main()
 
         int frameCount = 10;
 
-        std::cout << "Frame Count : ";
-        std::cin >> frameCount;
-
-        if (frameCount <= 0)
+        if (menu == 1 || menu == 2)
         {
-            std::cout << "Invalid Frame Count" << std::endl;
-            continue;
+            std::cout << "Frame Count : ";
+            std::cin >> frameCount;
+
+            if (frameCount <= 0)
+            {
+                std::cout << "Invalid Frame Count" << std::endl;
+                continue;
+            }
         }
 
         {
@@ -473,12 +507,16 @@ int main()
             TestPseudoOMMMode(client, frameCount);
             break;
 
+        case 3:
+            TestVisionSave(client);
+            break;
+
         default:
             std::cout << "Invalid Menu" << std::endl;
             break;
         }
 
-        if (menu == 1 || menu == 2)
+        if (menu == 1 || menu == 2 || menu == 3)
         {
             std::unique_lock<std::mutex> lock(frameMutex);
             frameCv.wait(lock, [&] { return frameReady; });

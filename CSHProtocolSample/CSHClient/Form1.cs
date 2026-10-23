@@ -507,6 +507,88 @@ namespace CSHClient
                     return;
                 }
                 // ----------------- Fallback ASCII -----------------
+                // ----------------- A_O -----------------
+                if (cmd == "A_O")
+                {
+                    int tailIdx = frame.Length - 3;
+
+                    if (tailIdx < 0 ||
+                        frame[tailIdx] != (byte)'@' ||
+                        frame[tailIdx + 1] != 0x0D ||
+                        frame[tailIdx + 2] != 0x0A)
+                    {
+                        AddViewLog("[WARN] A_O tail invalid\r\n");
+                        return;
+                    }
+
+                    int dataStart = firstAt + 1;
+                    int payloadLen = tailIdx - dataStart;
+
+                    const int AO_DATA_SIZE = 104;
+
+                    if (payloadLen != AO_DATA_SIZE)
+                    {
+                        AddViewLog($"[WARN] A_O payload size invalid : {payloadLen}\r\n");
+                        return;
+                    }
+
+                    byte[] p = new byte[payloadLen];
+                    Buffer.BlockCopy(frame, dataStart, p, 0, payloadLen);
+
+                    int off = 0;
+
+                    // ============================================================
+                    // Double : 11 x 8 = 88 Byte
+                    // ============================================================
+
+                    double rawGain = ReadDoubleLE(p, ref off);
+                    double gamma = ReadDoubleLE(p, ref off);
+                    double exposure = ReadDoubleLE(p, ref off);
+                    double ledLeft = ReadDoubleLE(p, ref off);
+                    double ledRight = ReadDoubleLE(p, ref off);
+
+                    double offsetX = ReadDoubleLE(p, ref off);
+                    double offsetY = ReadDoubleLE(p, ref off);
+                    double offsetZ = ReadDoubleLE(p, ref off);
+                    double offsetTX = ReadDoubleLE(p, ref off);
+                    double offsetTY = ReadDoubleLE(p, ref off);
+                    double offsetTZ = ReadDoubleLE(p, ref off);
+
+                    // ============================================================
+                    // Int : 4 x 4 = 16 Byte
+                    // ============================================================
+
+                    int oisOption = ReadInt32LE(p, ref off);
+                    int pseudoOMM = ReadInt32LE(p, ref off);
+                    int masterSetTilt = ReadInt32LE(p, ref off);
+                    int swVersion = ReadInt32LE(p, ref off);
+
+                    if (off != AO_DATA_SIZE)
+                    {
+                        AddViewLog($"[WARN] A_O parsing mismatch. Read={off}, Total={AO_DATA_SIZE}\r\n");
+                        return;
+                    }
+
+                    AddViewLog(
+                        $"A_O Receive - Setting Option\r\n" +
+                        $"  Raw Gain       = {rawGain:0.000}\r\n" +
+                        $"  Gamma          = {gamma:0.000}\r\n" +
+                        $"  Exposure       = {exposure:0.000}\r\n" +
+                        $"  LED Left       = {ledLeft:0.000}\r\n" +
+                        $"  LED Right      = {ledRight:0.000}\r\n" +
+                        $"  Offset X       = {offsetX:0.000}\r\n" +
+                        $"  Offset Y       = {offsetY:0.000}\r\n" +
+                        $"  Offset Z       = {offsetZ:0.000}\r\n" +
+                        $"  Offset TX      = {offsetTX:0.000}\r\n" +
+                        $"  Offset TY      = {offsetTY:0.000}\r\n" +
+                        $"  Offset TZ      = {offsetTZ:0.000}\r\n" +
+                        $"  OIS Option     = {oisOption}\r\n" +
+                        $"  Pseudo OMM     = {pseudoOMM}\r\n" +
+                        $"  Master SetTilt = {masterSetTilt}\r\n" +
+                        $"  SW Version     = {swVersion}\r\n");
+
+                    return;
+                }
                 if (crlf >= 0)
                 {
                     string line = Encoding.ASCII.GetString(frame, 0, crlf);
@@ -611,6 +693,15 @@ namespace CSHClient
                 endIndex,
                 barcode,
                 sweepName));
+        }
+
+        private async void btnSendRO_Click(object sender, EventArgs e)
+        {
+            if (_client == null) return;
+
+            await _client.SendCmdAsync("R_O");
+
+            AddViewLog("R_O Send\r\n");
         }
     }
 }

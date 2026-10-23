@@ -51,7 +51,8 @@ namespace CSHClient
 
         private const int AR_NORMAL_DATA_COUNT = 9;
         private const int AR_POMM_DATA_COUNT = 17;
-
+        
+        private const int AO_DATA_SIZE = 104;
 
         public bool TryExtract(List<byte> src, out byte[] frame)
         {
@@ -123,6 +124,17 @@ namespace CSHClient
                     out frame);
             }
 
+            // ============================================================
+            // A_O Binary Packet
+            // ============================================================
+
+            if (cmd == "A_O")
+            {
+                return TryExtractAO(
+                    src,
+                    at1,
+                    out frame);
+            }
 
             // ============================================================
             // 기타 ASCII Packet
@@ -140,7 +152,38 @@ namespace CSHClient
             return true;
         }
 
+        // ================================================================
+        // A_O
+        //
+        // A_O@<104 Byte Binary>@\r\n
+        // ================================================================
 
+        private bool TryExtractAO(
+            List<byte> src,
+            int at1,
+            out byte[] frame)
+        {
+            frame = null;
+
+            int dataStart = at1 + 1;
+            int tailPos = dataStart + AO_DATA_SIZE;
+
+            // Binary 104 Byte + @\r\n까지 모두 들어올 때까지 대기
+            if (src.Count < tailPos + 3)
+                return false;
+
+            if (!IsTail(src, tailPos))
+            {
+                RemoveOneByte(src);
+                return false;
+            }
+
+            frame = Take(
+                src,
+                tailPos + 3);
+
+            return true;
+        }
         // ================================================================
         // A_D
         //

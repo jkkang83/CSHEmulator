@@ -18,6 +18,7 @@ bool NetworkClient::Start(const std::string& host, uint16_t port)
     if (_running) return true;
 
     WSADATA wsaData{};
+
     if (WSAStartup(MAKEWORD(2, 2), &wsaData) != 0)
     {
         Log("[Client] WSAStartup failed");
@@ -55,7 +56,7 @@ void NetworkClient::Run()
             if (!_running) break;
 
             std::this_thread::sleep_for(std::chrono::milliseconds(backoffMs));
-            backoffMs = std::min(backoffMs * 2, 5000);
+            backoffMs = (std::min)(backoffMs * 2, 5000);
             continue;
         }
 
@@ -231,6 +232,7 @@ bool NetworkClient::TryExtractFrame(std::vector<uint8_t>& src, std::vector<uint8
 
     if (cmd == "A_D") return TryExtractAD(src, at1, frame);
     if (cmd == "A_R") return TryExtractAR(src, at1, frame);
+    if (cmd == "A_O") return TryExtractAO(src, at1, frame);
 
     size_t crlf = FindCRLF(src, 0);
     if (crlf == std::string::npos) return false;
@@ -248,17 +250,10 @@ bool NetworkClient::TryExtractAD(std::vector<uint8_t>& src, size_t firstAt, std:
 
     std::string countStr(src.begin() + firstAt + 1, src.begin() + secondAt);
 
-    int count;
+    int count = 0;
 
-    try
-    {
-        count = std::stoi(countStr);
-    }
-    catch (...)
-    {
-        src.erase(src.begin());
-        return false;
-    }
+    try { count = std::stoi(countStr); }
+    catch (...) { src.erase(src.begin()); return false; }
 
     if (count < 0)
     {
@@ -291,17 +286,10 @@ bool NetworkClient::TryExtractAR(std::vector<uint8_t>& src, size_t firstAt, std:
 
     std::string frameCountStr(src.begin() + firstAt + 1, src.begin() + secondAt);
 
-    int frameCount;
+    int frameCount = 0;
 
-    try
-    {
-        frameCount = std::stoi(frameCountStr);
-    }
-    catch (...)
-    {
-        src.erase(src.begin());
-        return false;
-    }
+    try { frameCount = std::stoi(frameCountStr); }
+    catch (...) { src.erase(src.begin()); return false; }
 
     if (frameCount <= 0)
     {
@@ -343,6 +331,25 @@ bool NetworkClient::TryExtractAR(std::vector<uint8_t>& src, size_t firstAt, std:
     }
 
     return false;
+}
+
+bool NetworkClient::TryExtractAO(std::vector<uint8_t>& src, size_t firstAt, std::vector<uint8_t>& frame)
+{
+    size_t dataStart = firstAt + 1;
+    size_t tailPos = dataStart + AO_DATA_SIZE;
+
+    if (src.size() < tailPos + 3) return false;
+
+    if (!IsTail(src, tailPos))
+    {
+        src.erase(src.begin());
+        return false;
+    }
+
+    frame.assign(src.begin(), src.begin() + tailPos + 3);
+    src.erase(src.begin(), src.begin() + tailPos + 3);
+
+    return true;
 }
 
 size_t NetworkClient::FindByte(const std::vector<uint8_t>& src, uint8_t value, size_t start)

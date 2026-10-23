@@ -44,6 +44,7 @@
             this.btnClear = new System.Windows.Forms.Button();
             this.btnSendPS17 = new System.Windows.Forms.Button();
             this.btnSendRV = new System.Windows.Forms.Button();
+            this.btnSendRO = new System.Windows.Forms.Button();
             this.SuspendLayout();
             // 
             // txtLog
@@ -128,7 +129,7 @@
             // btnSendRS
             // 
             this.btnSendRS.Font = new System.Drawing.Font("Arial", 9.75F, System.Drawing.FontStyle.Bold);
-            this.btnSendRS.Location = new System.Drawing.Point(12, 243);
+            this.btnSendRS.Location = new System.Drawing.Point(12, 233);
             this.btnSendRS.Name = "btnSendRS";
             this.btnSendRS.Size = new System.Drawing.Size(146, 56);
             this.btnSendRS.TabIndex = 200;
@@ -172,7 +173,7 @@
             // btnSendDS
             // 
             this.btnSendDS.Font = new System.Drawing.Font("Arial", 9.75F, System.Drawing.FontStyle.Bold);
-            this.btnSendDS.Location = new System.Drawing.Point(12, 406);
+            this.btnSendDS.Location = new System.Drawing.Point(12, 419);
             this.btnSendDS.Name = "btnSendDS";
             this.btnSendDS.Size = new System.Drawing.Size(146, 56);
             this.btnSendDS.TabIndex = 204;
@@ -184,7 +185,7 @@
             // btnSendMS
             // 
             this.btnSendMS.Font = new System.Drawing.Font("Arial", 9.75F, System.Drawing.FontStyle.Bold);
-            this.btnSendMS.Location = new System.Drawing.Point(12, 487);
+            this.btnSendMS.Location = new System.Drawing.Point(12, 481);
             this.btnSendMS.Name = "btnSendMS";
             this.btnSendMS.Size = new System.Drawing.Size(146, 56);
             this.btnSendMS.TabIndex = 205;
@@ -218,7 +219,7 @@
             // btnSendRV
             // 
             this.btnSendRV.Font = new System.Drawing.Font("Arial", 9.75F, System.Drawing.FontStyle.Bold);
-            this.btnSendRV.Location = new System.Drawing.Point(12, 316);
+            this.btnSendRV.Location = new System.Drawing.Point(12, 295);
             this.btnSendRV.Name = "btnSendRV";
             this.btnSendRV.Size = new System.Drawing.Size(146, 56);
             this.btnSendRV.TabIndex = 208;
@@ -226,11 +227,23 @@
             this.btnSendRV.UseVisualStyleBackColor = true;
             this.btnSendRV.Click += new System.EventHandler(this.btnSendRV_Click);
             // 
+            // btnSendRO
+            // 
+            this.btnSendRO.Font = new System.Drawing.Font("Arial", 9.75F, System.Drawing.FontStyle.Bold);
+            this.btnSendRO.Location = new System.Drawing.Point(12, 357);
+            this.btnSendRO.Name = "btnSendRO";
+            this.btnSendRO.Size = new System.Drawing.Size(146, 56);
+            this.btnSendRO.TabIndex = 209;
+            this.btnSendRO.Text = "R_O";
+            this.btnSendRO.UseVisualStyleBackColor = true;
+            this.btnSendRO.Click += new System.EventHandler(this.btnSendRO_Click);
+            // 
             // Form1
             // 
             this.AutoScaleDimensions = new System.Drawing.SizeF(7F, 12F);
             this.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font;
             this.ClientSize = new System.Drawing.Size(826, 555);
+            this.Controls.Add(this.btnSendRO);
             this.Controls.Add(this.btnSendRV);
             this.Controls.Add(this.btnSendPS17);
             this.Controls.Add(this.btnClear);
@@ -272,6 +285,7 @@
         private System.Windows.Forms.Button btnClear;
         private System.Windows.Forms.Button btnSendPS17;
         private System.Windows.Forms.Button btnSendRV;
+        private System.Windows.Forms.Button btnSendRO;
     }
 }
 

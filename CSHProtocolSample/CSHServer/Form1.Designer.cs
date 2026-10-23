@@ -129,7 +129,7 @@
             this.Controls.Add(this.ServerPort);
             this.Controls.Add(this.label11);
             this.Name = "Form1";
-            this.Text = "CSHServer_Ver. 25090301";
+            this.Text = "CSHServer_Ver. 26102301";
             this.ResumeLayout(false);
             this.PerformLayout();
 

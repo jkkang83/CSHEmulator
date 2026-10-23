@@ -232,7 +232,7 @@ bool NetworkClient::TryExtractFrame(std::vector<uint8_t>& src, std::vector<uint8
 
     if (cmd == "A_D") return TryExtractAD(src, at1, frame);
     if (cmd == "A_R") return TryExtractAR(src, at1, frame);
-    if (cmd == "A_O") return TryExtractAO(src, at1, frame);
+    // A_O follows the ASCII CRLF path. A_D/A_R remain binary.
 
     size_t crlf = FindCRLF(src, 0);
     if (crlf == std::string::npos) return false;
@@ -331,25 +331,6 @@ bool NetworkClient::TryExtractAR(std::vector<uint8_t>& src, size_t firstAt, std:
     }
 
     return false;
-}
-
-bool NetworkClient::TryExtractAO(std::vector<uint8_t>& src, size_t firstAt, std::vector<uint8_t>& frame)
-{
-    size_t dataStart = firstAt + 1;
-    size_t tailPos = dataStart + AO_DATA_SIZE;
-
-    if (src.size() < tailPos + 3) return false;
-
-    if (!IsTail(src, tailPos))
-    {
-        src.erase(src.begin());
-        return false;
-    }
-
-    frame.assign(src.begin(), src.begin() + tailPos + 3);
-    src.erase(src.begin(), src.begin() + tailPos + 3);
-
-    return true;
 }
 
 size_t NetworkClient::FindByte(const std::vector<uint8_t>& src, uint8_t value, size_t start)

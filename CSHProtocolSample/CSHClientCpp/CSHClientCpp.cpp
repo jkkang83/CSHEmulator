@@ -7,6 +7,9 @@
 #include <ctime>
 #include <iomanip>
 #include <iostream>
+#include <cmath>
+#include <locale>
+#include <map>
 #include <mutex>
 #include <sstream>
 #include <thread>
@@ -287,80 +290,95 @@ void ParseAR(const std::vector<uint8_t>& frame, size_t firstAt)
 
 // ============================================================
 // A_O Parser
-// 11 double + 4 int = 104 Byte
+// ASCII Name=Value pairs; SW_Version remains a string
 // ============================================================
+
+const char* const SettingOptionKeys[] = {
+    "SW_Version", "Raw_Gain", "Gamma", "Exposure", "LED_Left", "LED_Right",
+    "Offset_X", "Offset_Y", "Offset_Z", "Offset_TX", "Offset_TY", "Offset_TZ",
+    "OIS_Option", "Pseudo_OMM", "Master_Set_Tilt"
+};
+
+bool TryParseSettingOptions(const std::string& payload, std::map<std::string, std::string>& options, std::string& error)
+{
+    options.clear();
+    error.clear();
+    auto trim = [](const std::string& value)
+        {
+            size_t first = value.find_first_not_of(' ');
+            if (first == std::string::npos) return std::string();
+            return value.substr(first, value.find_last_not_of(' ') - first + 1);
+        };
+    if (payload.empty()) { error = "payload empty"; return false; }
+    for (unsigned char c : payload)
+    {
+        if (c >= 0x20 && c <= 0x7E && c != '@') continue;
+        error = "invalid ASCII payload"; return false;
+    }
+
+    size_t start = 0;
+    while (start <= payload.size())
+    {
+        size_t comma = payload.find(',', start);
+        std::string item = payload.substr(start, comma == std::string::npos ? comma : comma - start);
+        size_t equal = item.find('=');
+        if (equal == std::string::npos || equal == 0 || equal + 1 == item.size() || item.find('=', equal + 1) != std::string::npos)
+        {
+            error = "invalid Name=Value pair"; return false;
+        }
+        std::string key = trim(item.substr(0, equal));
+        std::string value = trim(item.substr(equal + 1));
+        if (key.empty() || value.empty() || !options.emplace(key, value).second) { error = "empty or duplicate field: " + key; return false; }
+        if (comma == std::string::npos) break;
+        start = comma + 1;
+    }
+
+    for (size_t i = 0; i < sizeof(SettingOptionKeys) / sizeof(SettingOptionKeys[0]); i++)
+    {
+        std::string key = SettingOptionKeys[i];
+        auto item = options.find(key);
+        if (item == options.end()) { error = "missing field: " + key; return false; }
+        if (i == 0) continue; // SW_Version is a string, including its CSH prefix.
+        const std::string& value = item->second;
+        if (i >= 12)
+        {
+            if (value == "0" || value == "1") continue;
+            error = "invalid flag: " + key; return false;
+        }
+        double number;
+        std::istringstream input(value);
+        input.imbue(std::locale::classic());
+        if ((input >> std::noskipws >> number) && input.eof() && std::isfinite(number)) continue;
+        error = "invalid number: " + key; return false;
+    }
+    return true;
+}
 
 void ParseAO(const std::vector<uint8_t>& frame, size_t firstAt)
 {
-    const size_t AO_DATA_SIZE = 104;
-
-    if (frame.size() < firstAt + 1 + AO_DATA_SIZE + 3)
+    if (firstAt >= frame.size() || frame.size() - firstAt < 5)
     {
         std::cout << "[WARN] A_O packet too small" << std::endl;
         return;
     }
-
     size_t tailIdx = frame.size() - 3;
-
     if (frame[tailIdx] != '@' || frame[tailIdx + 1] != 0x0D || frame[tailIdx + 2] != 0x0A)
     {
         std::cout << "[WARN] A_O tail invalid" << std::endl;
         return;
     }
 
-    size_t dataStart = firstAt + 1;
-    size_t payloadLen = tailIdx - dataStart;
-
-    if (payloadLen != AO_DATA_SIZE)
+    std::string payload(frame.begin() + firstAt + 1, frame.begin() + tailIdx);
+    std::map<std::string, std::string> options;
+    std::string error;
+    if (!TryParseSettingOptions(payload, options, error))
     {
-        std::cout << "[WARN] A_O payload size invalid : " << payloadLen << std::endl;
+        std::cout << "[WARN] A_O " << error << std::endl;
         return;
     }
 
-    std::vector<uint8_t> p(frame.begin() + dataStart, frame.begin() + tailIdx);
-    size_t offset = 0;
-
-    double rawGain = ReadDoubleLE(p, offset);
-    double gamma = ReadDoubleLE(p, offset);
-    double exposure = ReadDoubleLE(p, offset);
-    double ledLeft = ReadDoubleLE(p, offset);
-    double ledRight = ReadDoubleLE(p, offset);
-
-    double offsetX = ReadDoubleLE(p, offset);
-    double offsetY = ReadDoubleLE(p, offset);
-    double offsetZ = ReadDoubleLE(p, offset);
-    double offsetTX = ReadDoubleLE(p, offset);
-    double offsetTY = ReadDoubleLE(p, offset);
-    double offsetTZ = ReadDoubleLE(p, offset);
-
-    int32_t oisOption = ReadInt32LE(p, offset);
-    int32_t pseudoOMM = ReadInt32LE(p, offset);
-    int32_t masterSetTilt = ReadInt32LE(p, offset);
-    int32_t swVersion = ReadInt32LE(p, offset);
-
-    if (offset != AO_DATA_SIZE)
-    {
-        std::cout << "[WARN] A_O parsing mismatch. Read=" << offset << ", Total=" << AO_DATA_SIZE << std::endl;
-        return;
-    }
-
-    std::cout << std::fixed << std::setprecision(3);
-    std::cout << "A_O Receive - Setting Option" << std::endl;
-    std::cout << "  Raw Gain       = " << rawGain << std::endl;
-    std::cout << "  Gamma          = " << gamma << std::endl;
-    std::cout << "  Exposure       = " << exposure << std::endl;
-    std::cout << "  LED Left       = " << ledLeft << std::endl;
-    std::cout << "  LED Right      = " << ledRight << std::endl;
-    std::cout << "  Offset X       = " << offsetX << std::endl;
-    std::cout << "  Offset Y       = " << offsetY << std::endl;
-    std::cout << "  Offset Z       = " << offsetZ << std::endl;
-    std::cout << "  Offset TX      = " << offsetTX << std::endl;
-    std::cout << "  Offset TY      = " << offsetTY << std::endl;
-    std::cout << "  Offset TZ      = " << offsetTZ << std::endl;
-    std::cout << "  OIS Option     = " << oisOption << std::endl;
-    std::cout << "  Pseudo OMM     = " << pseudoOMM << std::endl;
-    std::cout << "  Master SetTilt = " << masterSetTilt << std::endl;
-    std::cout << "  SW Version     = " << swVersion << std::endl;
+    std::cout << "A_O Receive - Setting Option (ASCII)" << std::endl;
+    for (const char* key : SettingOptionKeys) std::cout << "  " << key << " = " << options.at(key) << std::endl;
 }
 
 // ============================================================
@@ -472,8 +490,7 @@ void TestVisionSave(NetworkClient& client)
     std::cout << "===== Vision Image Save Test =====" << std::endl;
     std::cout << "R_V Send, Start:" << startIndex << ", End:" << endIndex << ", Barcode:" << barcode << ", Sweep:" << sweepName << std::endl;
 
-    client.SendCommand("R_V",
-        {
+    client.SendCommand("R_V", {
             std::to_string(startIndex),
             std::to_string(endIndex),
             barcode,
@@ -502,21 +519,19 @@ int main()
     std::condition_variable frameCv;
     bool frameReady = false;
 
-    client.SetLogCallback([](const std::string& msg)
-        {
-            std::cout << msg << std::endl;
+    client.SetLogCallback([](const std::string& msg) {
+        std::cout << msg << std::endl;
         });
 
-    client.SetFrameCallback([&](const std::vector<uint8_t>& frame)
+    client.SetFrameCallback([&](const std::vector<uint8_t>& frame) {
+        ProcessFrame(frame);
+
         {
-            ProcessFrame(frame);
+            std::lock_guard<std::mutex> lock(frameMutex);
+            frameReady = true;
+        }
 
-            {
-                std::lock_guard<std::mutex> lock(frameMutex);
-                frameReady = true;
-            }
-
-            frameCv.notify_one();
+        frameCv.notify_one();
         });
 
     if (!client.Start("127.0.0.1", 5000))

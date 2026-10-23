@@ -261,7 +261,7 @@
             this.Controls.Add(this.lblNetwork);
             this.Controls.Add(this.txtLog);
             this.Name = "Form1";
-            this.Text = "CSHClient_Ver. 25090301";
+            this.Text = "CSHClient_Ver. 26102301";
             this.ResumeLayout(false);
             this.PerformLayout();
 

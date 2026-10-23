@@ -43,7 +43,6 @@ private:
     bool TryExtractFrame(std::vector<uint8_t>& src, std::vector<uint8_t>& frame);
     bool TryExtractAD(std::vector<uint8_t>& src, size_t firstAt, std::vector<uint8_t>& frame);
     bool TryExtractAR(std::vector<uint8_t>& src, size_t firstAt, std::vector<uint8_t>& frame);
-    bool TryExtractAO(std::vector<uint8_t>& src, size_t firstAt, std::vector<uint8_t>& frame);
 
     static size_t FindByte(const std::vector<uint8_t>& src, uint8_t value, size_t start);
     static size_t FindCRLF(const std::vector<uint8_t>& src, size_t start);
@@ -68,5 +67,4 @@ private:
     static constexpr int AR_HEADER_SIZE = 44;
     static constexpr int AR_NORMAL_COUNT = 9;
     static constexpr int AR_POMM_COUNT = 17;
-    static constexpr int AO_DATA_SIZE = 104;
 };

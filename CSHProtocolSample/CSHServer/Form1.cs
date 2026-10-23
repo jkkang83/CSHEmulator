@@ -18,6 +18,7 @@ namespace CSHServer
         private System.Windows.Forms.Timer _netTimer;
         private const int MaxLogChars = 200000;
         private const int MaxFrameCount = 10000;
+        private const string SimulatorSwVersion = "CSH26102202";
 
         // true  : X,Y,Z, COMP_TX,COMP_TY,COMP_TZ, TX,TY,TZ
         // false : X,Y,Z, TX,TY,TZ, COMP_TX,COMP_TY,COMP_TZ
@@ -319,14 +320,11 @@ namespace CSHServer
 
         // ============================================================
         // A_O Setting Option
-        // 11 double + 4 int = 104 Byte
+        // ASCII Name=Value pairs; SW_Version first, no trailing comma
         // ============================================================
 
         public byte[] MakeSettingOptionData()
         {
-            byte[] buf = new byte[104];
-            int offset = 0;
-
             double offsetX = 1.0;
             double offsetY = 2.0;
             double offsetZ = 3.0;
@@ -336,27 +334,9 @@ namespace CSHServer
 
             bool masterSetTilt = offsetX != 0 || offsetY != 0 || offsetZ != 0 || offsetTX != 0 || offsetTY != 0 || offsetTZ != 0;
 
-            WriteDouble(buf, ref offset, 33.0);       // Raw Gain
-            WriteDouble(buf, ref offset, 0.9);        // Gamma
-            WriteDouble(buf, ref offset, 73.0);       // Exposure
-            WriteDouble(buf, ref offset, 3.5);        // LED Left
-            WriteDouble(buf, ref offset, 3.5);        // LED Right
+            string payload = string.Format(CultureInfo.InvariantCulture, "SW_Version={0},Raw_Gain={1:R},Gamma={2:R},Exposure={3:R},LED_Left={4:R},LED_Right={5:R}," + "Offset_X={6:R},Offset_Y={7:R},Offset_Z={8:R},Offset_TX={9:R},Offset_TY={10:R},Offset_TZ={11:R}," + "OIS_Option={12},Pseudo_OMM={13},Master_Set_Tilt={14}", SimulatorSwVersion, 33.0, 0.9, 73.0, 3.5, 3.5, offsetX, offsetY, offsetZ, offsetTX, offsetTY, offsetTZ, _oisOption ? 1 : 0, _pseudoOMM ? 1 : 0, masterSetTilt ? 1 : 0);
 
-            WriteDouble(buf, ref offset, offsetX);
-            WriteDouble(buf, ref offset, offsetY);
-            WriteDouble(buf, ref offset, offsetZ);
-            WriteDouble(buf, ref offset, offsetTX);
-            WriteDouble(buf, ref offset, offsetTY);
-            WriteDouble(buf, ref offset, offsetTZ);
-
-            WriteInt32(buf, ref offset, _oisOption ? 1 : 0);
-            WriteInt32(buf, ref offset, _pseudoOMM ? 1 : 0);
-            WriteInt32(buf, ref offset, masterSetTilt ? 1 : 0);
-            WriteInt32(buf, ref offset, 26102202);     // SW Version
-
-            if (offset != buf.Length) throw new InvalidOperationException(string.Format("A_O payload size mismatch. Write={0}, Buffer={1}", offset, buf.Length));
-
-            return buf;
+            return Encoding.ASCII.GetBytes(payload);
         }
 
         // ============================================================
@@ -605,8 +585,7 @@ namespace CSHServer
 
                 case "M_S":
                     {
-                        UI(() =>
-                        {
+                        UI(() => {
                             ClearAllLog();
                             RunNum = 0;
                             AddViewLog("Mark ID : 3 Send");
@@ -714,7 +693,7 @@ namespace CSHServer
         // ============================================================
         // A_O Send
         //
-        // A_O@ + 104 Byte + @\r\n
+        // A_O@SW_Version=...,Raw_Gain=...,...,Master_Set_Tilt=1@\r\n
         // ============================================================
 
         private void SendAO(TcpClient client)
@@ -728,7 +707,7 @@ namespace CSHServer
             Buffer.BlockCopy(payload, 0, sendBuf, head.Length, payload.Length);
             Buffer.BlockCopy(tail, 0, sendBuf, head.Length + payload.Length, tail.Length);
 
-            UI(() => AddViewLog(string.Format("A_O Send : Payload={0}, Total={1} Bytes", payload.Length, sendBuf.Length)));
+            UI(() => AddViewLog(string.Format("A_O Send : Payload={0}, Total={1} Bytes, {2}", payload.Length, sendBuf.Length, Encoding.ASCII.GetString(sendBuf).TrimEnd('\r', '\n'))));
 
             Network.SendDataToClient(client, sendBuf);
         }

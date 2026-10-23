@@ -1,5 +1,7 @@
 ﻿using CSHClient; // Make sure this namespace contains NetworkClient with reconnect runner
 using System;
+using System.Collections.Generic;
+using System.Globalization;
 using System.Text;
 using System.Windows.Forms;
 
@@ -125,8 +127,7 @@ namespace CSHClient
         private bool _oisOption = true;
         private void Client_RecieveEvened(object sender, byte[] frame)
         {
-            UI(() =>
-            {
+            UI(() => {
                 // Find CRLF once (for fallback ASCII dump)
                 int crlf = -1;
                 for (int i = 0; i < frame.Length - 1; i++)
@@ -152,10 +153,7 @@ namespace CSHClient
 
                 string cmd = Encoding.ASCII.GetString(frame, 0, firstAt);
                 // ----------------- A_S -----------------
-                if (cmd == "A_S")
-                {
-                    return;
-                }
+                if (cmd == "A_S") { return; }
                 // ----------------- A_D -----------------
                 if (cmd == "A_D")
                 {
@@ -199,8 +197,7 @@ namespace CSHClient
                     AddViewLog($"A_D Receive (count={count}, doubles={actual})\r\n");
                     if (actual == 6)
                     {
-                        AddViewLog($"  X={values[0]:0.000}, Y={values[1]:0.000}, Z={values[2]:0.000}, " +
-                                   $"TX={values[3]:0.000}, TY={values[4]:0.000}, TZ={values[5]:0.000}\r\n");
+                        AddViewLog($"  X={values[0]:0.000}, Y={values[1]:0.000}, Z={values[2]:0.000}, " + $"TX={values[3]:0.000}, TY={values[4]:0.000}, TZ={values[5]:0.000}\r\n");
                     }
                     else
                     {
@@ -221,10 +218,7 @@ namespace CSHClient
                     }
 
                     // ASCII Header의 Frame Count
-                    string cntStr = Encoding.ASCII.GetString(
-                        frame,
-                        firstAt + 1,
-                        secondAt - (firstAt + 1));
+                    string cntStr = Encoding.ASCII.GetString(frame, firstAt + 1, secondAt - (firstAt + 1));
 
                     int frmCnt;
                     if (!int.TryParse(cntStr, out frmCnt) || frmCnt <= 0)
@@ -236,10 +230,7 @@ namespace CSHClient
                     // 마지막 구조는 @\r\n
                     int tailIdx = frame.Length - 3;
 
-                    if (tailIdx < 0 ||
-                        frame[tailIdx] != (byte)'@' ||
-                        frame[tailIdx + 1] != 0x0D ||
-                        frame[tailIdx + 2] != 0x0A)
+                    if (tailIdx < 0 || frame[tailIdx] != (byte)'@' || frame[tailIdx + 1] != 0x0D || frame[tailIdx + 2] != 0x0A)
                     {
                         AddViewLog("[WARN] A_R tail invalid\r\n");
                         return;
@@ -252,19 +243,13 @@ namespace CSHClient
 
                     if (payloadLen < HEADER_SIZE)
                     {
-                        AddViewLog(
-                            $"[WARN] A_R payload too small ({payloadLen})\r\n");
+                        AddViewLog($"[WARN] A_R payload too small ({payloadLen})\r\n");
                         return;
                     }
 
                     // Binary Payload 복사
                     byte[] p = new byte[payloadLen];
-                    Buffer.BlockCopy(
-                        frame,
-                        dataStart,
-                        p,
-                        0,
-                        payloadLen);
+                    Buffer.BlockCopy(frame, dataStart, p, 0, payloadLen);
 
                     int off = 0;
 
@@ -281,9 +266,7 @@ namespace CSHClient
 
                     if (frameCt != frmCnt)
                     {
-                        AddViewLog(
-                            $"[WARN] A_R frameCount mismatch " +
-                            $"header({frmCnt}) != payload({frameCt})\r\n");
+                        AddViewLog($"[WARN] A_R frameCount mismatch " + $"header({frmCnt}) != payload({frameCt})\r\n");
                     }
 
                     // ============================================================
@@ -296,12 +279,9 @@ namespace CSHClient
                     int arrayDataBytes = payloadLen - HEADER_SIZE;
                     int oneArrayBytes = frmCnt * sizeof(double);
 
-                    if (oneArrayBytes <= 0 ||
-                        arrayDataBytes % oneArrayBytes != 0)
+                    if (oneArrayBytes <= 0 || arrayDataBytes % oneArrayBytes != 0)
                     {
-                        AddViewLog(
-                            $"[WARN] A_R payload size invalid. " +
-                            $"Payload={payloadLen}, Frame={frmCnt}\r\n");
+                        AddViewLog($"[WARN] A_R payload size invalid. " + $"Payload={payloadLen}, Frame={frmCnt}\r\n");
                         return;
                     }
 
@@ -309,8 +289,7 @@ namespace CSHClient
 
                     if (arrayCount != 9 && arrayCount != 17)
                     {
-                        AddViewLog(
-                            $"[WARN] A_R unknown data count = {arrayCount}\r\n");
+                        AddViewLog($"[WARN] A_R unknown data count = {arrayCount}\r\n");
                         return;
                     }
 
@@ -416,32 +395,19 @@ namespace CSHClient
 
                     if (off != payloadLen)
                     {
-                        AddViewLog(
-                            $"[WARN] A_R payload parsing mismatch. " +
-                            $"Read={off}, Total={payloadLen}\r\n");
+                        AddViewLog($"[WARN] A_R payload parsing mismatch. " + $"Read={off}, Total={payloadLen}\r\n");
                     }
 
                     // Unix Time -> DateTime
-                    DateTimeOffset dto =
-                        DateTimeOffset.FromUnixTimeSeconds(sTime);
+                    DateTimeOffset dto = DateTimeOffset.FromUnixTimeSeconds(sTime);
 
-                    DateTime triggerTime =
-                        dto.LocalDateTime;
+                    DateTime triggerTime = dto.LocalDateTime;
 
                     // ============================================================
                     // Header Log
                     // ============================================================
 
-                    AddViewLog(
-                        $"A_R Receive\r\n" +
-                        $"  Frame     = {frmCnt}\r\n" +
-                        $"  FPS       = {fps:0.00}\r\n" +
-                        $"  LED Left  = {ledL:0.00}\r\n" +
-                        $"  LED Right = {ledR:0.00}\r\n" +
-                        $"  Test Time = {testTime:0.000}\r\n" +
-                        $"  Data Cnt  = {arrayCount}\r\n" +
-                        $"  PseudoOMM = {pseudoOMM}\r\n" +
-                        $"  Trigger   = {triggerTime:yyyy-MM-dd HH:mm:ss}\r\n");
+                    AddViewLog($"A_R Receive\r\n" + $"  Frame     = {frmCnt}\r\n" + $"  FPS       = {fps:0.00}\r\n" + $"  LED Left  = {ledL:0.00}\r\n" + $"  LED Right = {ledR:0.00}\r\n" + $"  Test Time = {testTime:0.000}\r\n" + $"  Data Cnt  = {arrayCount}\r\n" + $"  PseudoOMM = {pseudoOMM}\r\n" + $"  Trigger   = {triggerTime:yyyy-MM-dd HH:mm:ss}\r\n");
 
                     // ============================================================
                     // Frame Data
@@ -451,39 +417,11 @@ namespace CSHClient
                     {
                         if (pseudoOMM)
                         {
-                            AddViewLog(
-                                $"[{i}] " +
-                                $"X={X[i]:0.00}, " +
-                                $"Y={Y[i]:0.00}, " +
-                                $"Z={Z[i]:0.00}, " +
-                                $"TX={TX[i]:0.00}, " +
-                                $"TY={TY[i]:0.00}, " +
-                                $"TZ={TZ[i]:0.00}, " +
-                                $"CoX={CoX[i]:0.00}, " +
-                                $"CoY={CoY[i]:0.00}, " +
-                                $"CoZ={CoZ[i]:0.00}, " +
-                                $"OmmX={OmmX[i]:0.00}, " +
-                                $"OmmY={OmmY[i]:0.00}, " +
-                                $"OmmZ={OmmZ[i]:0.00}, " +
-                                $"OmmTZ={OmmTZ[i]:0.00}, " +
-                                $"OmmrX={OmmrX[i]:0.00}, " +
-                                $"OmmrY={OmmrY[i]:0.00}, " +
-                                $"OmmrZ={OmmrZ[i]:0.00}, " +
-                                $"OmmrTZ={OmmrTZ[i]:0.00}\r\n");
+                            AddViewLog($"[{i}] " + $"X={X[i]:0.00}, " + $"Y={Y[i]:0.00}, " + $"Z={Z[i]:0.00}, " + $"TX={TX[i]:0.00}, " + $"TY={TY[i]:0.00}, " + $"TZ={TZ[i]:0.00}, " + $"CoX={CoX[i]:0.00}, " + $"CoY={CoY[i]:0.00}, " + $"CoZ={CoZ[i]:0.00}, " + $"OmmX={OmmX[i]:0.00}, " + $"OmmY={OmmY[i]:0.00}, " + $"OmmZ={OmmZ[i]:0.00}, " + $"OmmTZ={OmmTZ[i]:0.00}, " + $"OmmrX={OmmrX[i]:0.00}, " + $"OmmrY={OmmrY[i]:0.00}, " + $"OmmrZ={OmmrZ[i]:0.00}, " + $"OmmrTZ={OmmrTZ[i]:0.00}\r\n");
                         }
                         else
                         {
-                            AddViewLog(
-                                $"[{i}] " +
-                                $"X={X[i]:0.00}, " +
-                                $"Y={Y[i]:0.00}, " +
-                                $"Z={Z[i]:0.00}, " +
-                                $"TX={TX[i]:0.00}, " +
-                                $"TY={TY[i]:0.00}, " +
-                                $"TZ={TZ[i]:0.00}, " +
-                                $"CoX={CoX[i]:0.00}, " +
-                                $"CoY={CoY[i]:0.00}, " +
-                                $"CoZ={CoZ[i]:0.00}\r\n");
+                            AddViewLog($"[{i}] " + $"X={X[i]:0.00}, " + $"Y={Y[i]:0.00}, " + $"Z={Z[i]:0.00}, " + $"TX={TX[i]:0.00}, " + $"TY={TY[i]:0.00}, " + $"TZ={TZ[i]:0.00}, " + $"CoX={CoX[i]:0.00}, " + $"CoY={CoY[i]:0.00}, " + $"CoZ={CoZ[i]:0.00}\r\n");
                         }
                     }
 
@@ -506,89 +444,39 @@ namespace CSHClient
                     AddViewLog("A_V Receive - Image Save Complete\r\n");
                     return;
                 }
-                // ----------------- Fallback ASCII -----------------
-                // ----------------- A_O -----------------
+                // ----------------- A_O ASCII Setting Option -----------------
                 if (cmd == "A_O")
                 {
                     int tailIdx = frame.Length - 3;
-
-                    if (tailIdx < 0 ||
-                        frame[tailIdx] != (byte)'@' ||
-                        frame[tailIdx + 1] != 0x0D ||
-                        frame[tailIdx + 2] != 0x0A)
+                    if (tailIdx <= firstAt + 1 || frame[tailIdx] != (byte)'@' || frame[tailIdx + 1] != 0x0D || frame[tailIdx + 2] != 0x0A)
                     {
-                        AddViewLog("[WARN] A_O tail invalid\r\n");
+                        AddViewLog("[WARN] A_O tail or payload invalid\r\n");
                         return;
                     }
 
                     int dataStart = firstAt + 1;
-                    int payloadLen = tailIdx - dataStart;
-
-                    const int AO_DATA_SIZE = 104;
-
-                    if (payloadLen != AO_DATA_SIZE)
+                    for (int i = dataStart; i < tailIdx; i++)
                     {
-                        AddViewLog($"[WARN] A_O payload size invalid : {payloadLen}\r\n");
+                        if (frame[i] >= 0x20 && frame[i] <= 0x7E) continue;
+                        AddViewLog("[WARN] A_O payload must be ASCII text\r\n");
                         return;
                     }
 
-                    byte[] p = new byte[payloadLen];
-                    Buffer.BlockCopy(frame, dataStart, p, 0, payloadLen);
-
-                    int off = 0;
-
-                    // ============================================================
-                    // Double : 11 x 8 = 88 Byte
-                    // ============================================================
-
-                    double rawGain = ReadDoubleLE(p, ref off);
-                    double gamma = ReadDoubleLE(p, ref off);
-                    double exposure = ReadDoubleLE(p, ref off);
-                    double ledLeft = ReadDoubleLE(p, ref off);
-                    double ledRight = ReadDoubleLE(p, ref off);
-
-                    double offsetX = ReadDoubleLE(p, ref off);
-                    double offsetY = ReadDoubleLE(p, ref off);
-                    double offsetZ = ReadDoubleLE(p, ref off);
-                    double offsetTX = ReadDoubleLE(p, ref off);
-                    double offsetTY = ReadDoubleLE(p, ref off);
-                    double offsetTZ = ReadDoubleLE(p, ref off);
-
-                    // ============================================================
-                    // Int : 4 x 4 = 16 Byte
-                    // ============================================================
-
-                    int oisOption = ReadInt32LE(p, ref off);
-                    int pseudoOMM = ReadInt32LE(p, ref off);
-                    int masterSetTilt = ReadInt32LE(p, ref off);
-                    int swVersion = ReadInt32LE(p, ref off);
-
-                    if (off != AO_DATA_SIZE)
+                    Dictionary<string, string> options;
+                    string error;
+                    string payload = Encoding.ASCII.GetString(frame, dataStart, tailIdx - dataStart);
+                    if (!TryParseSettingOptions(payload, out options, out error))
                     {
-                        AddViewLog($"[WARN] A_O parsing mismatch. Read={off}, Total={AO_DATA_SIZE}\r\n");
+                        AddViewLog("[WARN] A_O " + error + "\r\n");
                         return;
                     }
 
-                    AddViewLog(
-                        $"A_O Receive - Setting Option\r\n" +
-                        $"  Raw Gain       = {rawGain:0.000}\r\n" +
-                        $"  Gamma          = {gamma:0.000}\r\n" +
-                        $"  Exposure       = {exposure:0.000}\r\n" +
-                        $"  LED Left       = {ledLeft:0.000}\r\n" +
-                        $"  LED Right      = {ledRight:0.000}\r\n" +
-                        $"  Offset X       = {offsetX:0.000}\r\n" +
-                        $"  Offset Y       = {offsetY:0.000}\r\n" +
-                        $"  Offset Z       = {offsetZ:0.000}\r\n" +
-                        $"  Offset TX      = {offsetTX:0.000}\r\n" +
-                        $"  Offset TY      = {offsetTY:0.000}\r\n" +
-                        $"  Offset TZ      = {offsetTZ:0.000}\r\n" +
-                        $"  OIS Option     = {oisOption}\r\n" +
-                        $"  Pseudo OMM     = {pseudoOMM}\r\n" +
-                        $"  Master SetTilt = {masterSetTilt}\r\n" +
-                        $"  SW Version     = {swVersion}\r\n");
-
+                    StringBuilder log = new StringBuilder("A_O Receive - Setting Option (ASCII)\r\n");
+                    foreach (string key in SettingOptionKeys) log.AppendFormat("  {0} = {1}\r\n", key, options[key]);
+                    AddViewLog(log.ToString());
                     return;
                 }
+                // ----------------- Fallback ASCII -----------------
                 if (crlf >= 0)
                 {
                     string line = Encoding.ASCII.GetString(frame, 0, crlf);
@@ -601,9 +489,50 @@ namespace CSHClient
             });
         }
 
+        private static readonly string[] SettingOptionKeys = {
+            "SW_Version", "Raw_Gain", "Gamma", "Exposure", "LED_Left", "LED_Right",
+            "Offset_X", "Offset_Y", "Offset_Z", "Offset_TX", "Offset_TY", "Offset_TZ",
+            "OIS_Option", "Pseudo_OMM", "Master_Set_Tilt"
+        };
 
+        private static bool TryParseSettingOptions(string payload, out Dictionary<string, string> options, out string error)
+        {
+            options = new Dictionary<string, string>(StringComparer.Ordinal);
+            error = "";
+            if (string.IsNullOrWhiteSpace(payload)) { error = "payload empty"; return false; }
+            foreach (char c in payload)
+            {
+                if (c >= 0x20 && c <= 0x7E && c != '@') continue;
+                error = "invalid ASCII payload"; return false;
+            }
 
+            foreach (string item in payload.Split(','))
+            {
+                int equal = item.IndexOf('=');
+                if (equal <= 0 || equal == item.Length - 1 || item.IndexOf('=', equal + 1) >= 0) { error = "invalid Name=Value pair"; return false; }
+                string key = item.Substring(0, equal).Trim();
+                string value = item.Substring(equal + 1).Trim();
+                if (key.Length == 0 || value.Length == 0 || options.ContainsKey(key)) { error = "empty or duplicate field: " + key; return false; }
+                options.Add(key, value);
+            }
 
+            for (int i = 0; i < SettingOptionKeys.Length; i++)
+            {
+                string key = SettingOptionKeys[i];
+                string value;
+                if (!options.TryGetValue(key, out value)) { error = "missing field: " + key; return false; }
+                if (i == 0) continue; // SW_Version is a string, including its CSH prefix.
+                if (i >= 12)
+                {
+                    if (value == "0" || value == "1") continue;
+                    error = "invalid flag: " + key; return false;
+                }
+                double number;
+                if (double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out number) && !double.IsNaN(number) && !double.IsInfinity(number)) continue;
+                error = "invalid number: " + key; return false;
+            }
+            return true;
+        }
 
         private static int ReadInt32LE(byte[] buf, ref int offset)
         {
@@ -678,21 +607,11 @@ namespace CSHClient
             string barcode = "ABCD1234";
             string sweepName = "CL_LAMP";
 
-            string cmd = string.Format(
-                "R_V@{0}@{1}@{2}@{3}",
-                startIndex,
-                endIndex,
-                barcode,
-                sweepName);
+            string cmd = string.Format("R_V@{0}@{1}@{2}@{3}", startIndex, endIndex, barcode, sweepName);
 
             await _client.SendCmdAsync(cmd);
 
-            AddViewLog(string.Format(
-                "R_V Send, Start:{0}, End:{1}, Barcode:{2}, Sweep:{3}\r\n",
-                startIndex,
-                endIndex,
-                barcode,
-                sweepName));
+            AddViewLog(string.Format("R_V Send, Start:{0}, End:{1}, Barcode:{2}, Sweep:{3}\r\n", startIndex, endIndex, barcode, sweepName));
         }
 
         private async void btnSendRO_Click(object sender, EventArgs e)

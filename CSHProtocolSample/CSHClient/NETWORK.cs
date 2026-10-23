@@ -36,7 +36,6 @@ namespace CSHClient
     //
     // ================================================================
 
-
     #region Frame Parser
 
     public interface IFrameParser
@@ -44,23 +43,18 @@ namespace CSHClient
         bool TryExtract(List<byte> src, out byte[] frame);
     }
 
-
     public sealed class DefaultFrameParser : IFrameParser
     {
         private const int AR_HEADER_SIZE = 44;
 
         private const int AR_NORMAL_DATA_COUNT = 9;
         private const int AR_POMM_DATA_COUNT = 17;
-        
-        private const int AO_DATA_SIZE = 104;
 
         public bool TryExtract(List<byte> src, out byte[] frame)
         {
             frame = null;
 
-            if (src == null || src.Count == 0)
-                return false;
-
+            if (src == null || src.Count == 0) return false;
 
             // ============================================================
             // 첫 번째 '@' 검색
@@ -70,12 +64,7 @@ namespace CSHClient
             // A_R / A_D Binary Data 내부에 0D 0A가 존재할 수 있기 때문.
             // ============================================================
 
-            int at1 = IndexOfByte(
-                src,
-                (byte)'@',
-                0,
-                src.Count);
-
+            int at1 = IndexOfByte(src, (byte)'@', 0, src.Count);
 
             // 아직 Command 구분자가 안 들어온 경우
             if (at1 < 0)
@@ -83,14 +72,12 @@ namespace CSHClient
                 // 일반 ASCII 패킷일 수도 있으므로 CRLF 확인
                 int crlf = IndexOfCRLF(src, 0);
 
-                if (crlf < 0)
-                    return false;
+                if (crlf < 0) return false;
 
                 frame = Take(src, crlf + 2);
 
                 return true;
             }
-
 
             // ============================================================
             // Command
@@ -98,43 +85,19 @@ namespace CSHClient
 
             string cmd = GetAscii(src, 0, at1);
 
-
             // ============================================================
             // A_D Binary Packet
             // ============================================================
 
-            if (cmd == "A_D")
-            {
-                return TryExtractAD(
-                    src,
-                    at1,
-                    out frame);
-            }
-
+            if (cmd == "A_D") { return TryExtractAD(src, at1, out frame); }
 
             // ============================================================
             // A_R Binary Packet
             // ============================================================
 
-            if (cmd == "A_R")
-            {
-                return TryExtractAR(
-                    src,
-                    at1,
-                    out frame);
-            }
+            if (cmd == "A_R") { return TryExtractAR(src, at1, out frame); }
 
-            // ============================================================
-            // A_O Binary Packet
-            // ============================================================
-
-            if (cmd == "A_O")
-            {
-                return TryExtractAO(
-                    src,
-                    at1,
-                    out frame);
-            }
+            // A_O uses the ASCII CRLF path below. A_D/A_R remain binary.
 
             // ============================================================
             // 기타 ASCII Packet
@@ -142,83 +105,32 @@ namespace CSHClient
 
             int asciiCrlf = IndexOfCRLF(src, 0);
 
-            if (asciiCrlf < 0)
-                return false;
+            if (asciiCrlf < 0) return false;
 
-            frame = Take(
-                src,
-                asciiCrlf + 2);
+            frame = Take(src, asciiCrlf + 2);
 
             return true;
         }
 
-        // ================================================================
-        // A_O
-        //
-        // A_O@<104 Byte Binary>@\r\n
-        // ================================================================
-
-        private bool TryExtractAO(
-            List<byte> src,
-            int at1,
-            out byte[] frame)
-        {
-            frame = null;
-
-            int dataStart = at1 + 1;
-            int tailPos = dataStart + AO_DATA_SIZE;
-
-            // Binary 104 Byte + @\r\n까지 모두 들어올 때까지 대기
-            if (src.Count < tailPos + 3)
-                return false;
-
-            if (!IsTail(src, tailPos))
-            {
-                RemoveOneByte(src);
-                return false;
-            }
-
-            frame = Take(
-                src,
-                tailPos + 3);
-
-            return true;
-        }
         // ================================================================
         // A_D
         //
         // A_D@<count>@<double[count]>@\r\n
         // ================================================================
 
-        private bool TryExtractAD(
-            List<byte> src,
-            int at1,
-            out byte[] frame)
+        private bool TryExtractAD(List<byte> src, int at1, out byte[] frame)
         {
             frame = null;
 
+            int at2 = IndexOfByte(src, (byte)'@', at1 + 1, src.Count);
 
-            int at2 = IndexOfByte(
-                src,
-                (byte)'@',
-                at1 + 1,
-                src.Count);
+            if (at2 < 0) return false;
 
-            if (at2 < 0)
-                return false;
-
-
-            string countStr =
-                GetAscii(
-                    src,
-                    at1 + 1,
-                    at2);
-
+            string countStr = GetAscii(src, at1 + 1, at2);
 
             int count;
 
-            if (!int.TryParse(countStr, out count) ||
-                count < 0)
+            if (!int.TryParse(countStr, out count) || count < 0)
             {
                 // Packet Sync가 깨졌다고 판단
                 RemoveOneByte(src);
@@ -226,21 +138,14 @@ namespace CSHClient
                 return false;
             }
 
-
             int dataStart = at2 + 1;
 
-            int dataLength =
-                count * sizeof(double);
+            int dataLength = count * sizeof(double);
 
-
-            int tailPos =
-                dataStart + dataLength;
-
+            int tailPos = dataStart + dataLength;
 
             // Binary + @\r\n까지 전부 들어올 때까지 대기
-            if (src.Count < tailPos + 3)
-                return false;
-
+            if (src.Count < tailPos + 3) return false;
 
             if (!IsTail(src, tailPos))
             {
@@ -249,15 +154,10 @@ namespace CSHClient
                 return false;
             }
 
-
-            frame =
-                Take(
-                    src,
-                    tailPos + 3);
+            frame = Take(src, tailPos + 3);
 
             return true;
         }
-
 
         // ================================================================
         // A_R
@@ -286,13 +186,9 @@ namespace CSHClient
         //
         // ================================================================
 
-        private bool TryExtractAR(
-            List<byte> src,
-            int at1,
-            out byte[] frame)
+        private bool TryExtractAR(List<byte> src, int at1, out byte[] frame)
         {
             frame = null;
-
 
             // ------------------------------------------------------------
             // 두 번째 '@'
@@ -301,39 +197,22 @@ namespace CSHClient
             //           ^
             // ------------------------------------------------------------
 
-            int at2 = IndexOfByte(
-                src,
-                (byte)'@',
-                at1 + 1,
-                src.Count);
+            int at2 = IndexOfByte(src, (byte)'@', at1 + 1, src.Count);
 
-            if (at2 < 0)
-                return false;
+            if (at2 < 0) return false;
 
-
-            string frameCountStr =
-                GetAscii(
-                    src,
-                    at1 + 1,
-                    at2);
-
+            string frameCountStr = GetAscii(src, at1 + 1, at2);
 
             int frameCount;
 
-            if (!int.TryParse(
-                    frameCountStr,
-                    out frameCount) ||
-                frameCount <= 0)
+            if (!int.TryParse(frameCountStr, out frameCount) || frameCount <= 0)
             {
                 RemoveOneByte(src);
 
                 return false;
             }
 
-
-            int dataStart =
-                at2 + 1;
-
+            int dataStart = at2 + 1;
 
             // ============================================================
             // Normal A_R
@@ -341,12 +220,9 @@ namespace CSHClient
             // 44 + frameCount * 8 * 9
             // ============================================================
 
-            long normalDataLength64 =
-                AR_HEADER_SIZE +
-                (long)frameCount *
+            long normalDataLength64 = AR_HEADER_SIZE + (long)frameCount *
                 sizeof(double) *
                 AR_NORMAL_DATA_COUNT;
-
 
             // ============================================================
             // Pseudo OMM A_R
@@ -354,38 +230,25 @@ namespace CSHClient
             // 44 + frameCount * 8 * 17
             // ============================================================
 
-            long pommDataLength64 =
-                AR_HEADER_SIZE +
-                (long)frameCount *
+            long pommDataLength64 = AR_HEADER_SIZE + (long)frameCount *
                 sizeof(double) *
                 AR_POMM_DATA_COUNT;
 
-
             // 비정상적으로 큰 값 방어
-            if (normalDataLength64 > int.MaxValue ||
-                pommDataLength64 > int.MaxValue)
+            if (normalDataLength64 > int.MaxValue || pommDataLength64 > int.MaxValue)
             {
                 RemoveOneByte(src);
 
                 return false;
             }
 
+            int normalDataLength = (int)normalDataLength64;
 
-            int normalDataLength =
-                (int)normalDataLength64;
+            int pommDataLength = (int)pommDataLength64;
 
-            int pommDataLength =
-                (int)pommDataLength64;
+            int normalTail = dataStart + normalDataLength;
 
-
-            int normalTail =
-                dataStart +
-                normalDataLength;
-
-            int pommTail =
-                dataStart +
-                pommDataLength;
-
+            int pommTail = dataStart + pommDataLength;
 
             // ============================================================
             // 1. Normal 9 Data 확인
@@ -398,15 +261,11 @@ namespace CSHClient
             {
                 if (IsTail(src, normalTail))
                 {
-                    frame =
-                        Take(
-                            src,
-                            normalTail + 3);
+                    frame = Take(src, normalTail + 3);
 
                     return true;
                 }
             }
-
 
             // ============================================================
             // 2. Pseudo OMM 17 Data 확인
@@ -416,14 +275,10 @@ namespace CSHClient
             {
                 if (IsTail(src, pommTail))
                 {
-                    frame =
-                        Take(
-                            src,
-                            pommTail + 3);
+                    frame = Take(src, pommTail + 3);
 
                     return true;
                 }
-
 
                 // 여기까지 데이터가 충분히 들어왔는데
                 // 9도 아니고 17도 아니면 Packet Sync 오류
@@ -431,7 +286,6 @@ namespace CSHClient
 
                 return false;
             }
-
 
             // ============================================================
             // 아직 전체 데이터가 안 들어옴
@@ -443,140 +297,90 @@ namespace CSHClient
             return false;
         }
 
-
         // ================================================================
         // Tail 확인
         //
         // @\r\n
         // ================================================================
 
-        private static bool IsTail(
-            List<byte> src,
-            int pos)
+        private static bool IsTail(List<byte> src, int pos)
         {
-            if (pos < 0)
-                return false;
+            if (pos < 0) return false;
 
-            if (src.Count < pos + 3)
-                return false;
-
+            if (src.Count < pos + 3) return false;
 
             return
-                src[pos] == (byte)'@' &&
-                src[pos + 1] == 0x0D &&
-                src[pos + 2] == 0x0A;
+                src[pos] == (byte)'@' && src[pos + 1] == 0x0D && src[pos + 2] == 0x0A;
         }
-
 
         // ================================================================
         // CRLF 검색
         // ================================================================
 
-        private static int IndexOfCRLF(
-            List<byte> src,
-            int start)
+        private static int IndexOfCRLF(List<byte> src, int start)
         {
             for (int i = start;
                  i < src.Count - 1;
                  i++)
             {
-                if (src[i] == 0x0D &&
-                    src[i + 1] == 0x0A)
-                {
-                    return i;
-                }
+                if (src[i] == 0x0D && src[i + 1] == 0x0A) { return i; }
             }
 
             return -1;
         }
-
 
         // ================================================================
         // Byte 검색
         // ================================================================
 
-        private static int IndexOfByte(
-            List<byte> src,
-            byte value,
-            int start,
-            int endExclusive)
+        private static int IndexOfByte(List<byte> src, byte value, int start, int endExclusive)
         {
-            int end =
-                Math.Min(
-                    endExclusive,
-                    src.Count);
-
+            int end = Math.Min(endExclusive, src.Count);
 
             for (int i = start;
                  i < end;
                  i++)
             {
-                if (src[i] == value)
-                    return i;
+                if (src[i] == value) return i;
             }
 
             return -1;
         }
 
-
         // ================================================================
         // ASCII 변환
         // ================================================================
 
-        private static string GetAscii(
-            List<byte> src,
-            int start,
-            int endExclusive)
+        private static string GetAscii(List<byte> src, int start, int endExclusive)
         {
-            int len =
-                endExclusive - start;
+            int len = endExclusive - start;
 
+            if (len <= 0) return string.Empty;
 
-            if (len <= 0)
-                return string.Empty;
-
-
-            return Encoding.ASCII.GetString(
-                src.GetRange(
-                    start,
-                    len)
-                .ToArray());
+            return Encoding.ASCII.GetString(src.GetRange(start, len).ToArray());
         }
-
 
         // ================================================================
         // Buffer 앞부분 가져오고 제거
         // ================================================================
 
-        private static byte[] Take(
-            List<byte> src,
-            int count)
+        private static byte[] Take(List<byte> src, int count)
         {
-            byte[] result =
-                src.GetRange(
-                    0,
-                    count)
+            byte[] result = src.GetRange(0, count)
                 .ToArray();
 
-
-            src.RemoveRange(
-                0,
-                count);
-
+            src.RemoveRange(0, count);
 
             return result;
         }
-
 
         // ================================================================
         // Sync 오류 발생 시 한 Byte 제거
         // ================================================================
 
-        private static void RemoveOneByte(
-            List<byte> src)
+        private static void RemoveOneByte(List<byte> src)
         {
-            if (src != null &&
-                src.Count > 0)
+            if (src != null && src.Count > 0)
             {
                 src.RemoveAt(0);
             }
@@ -584,7 +388,6 @@ namespace CSHClient
     }
 
     #endregion
-
 
     // ====================================================================
     //
@@ -602,7 +405,6 @@ namespace CSHClient
 
         public event EventHandler<byte[]> RecieveEvened;
 
-
         // ================================================================
         // TCP
         // ================================================================
@@ -611,10 +413,7 @@ namespace CSHClient
 
         private NetworkStream _stream;
 
-
-        private readonly object _sendLock =
-            new object();
-
+        private readonly object _sendLock = new object();
 
         // ================================================================
         // Runner
@@ -626,13 +425,11 @@ namespace CSHClient
 
         private Task _readTask;
 
-
         // ================================================================
         // Parser
         // ================================================================
 
         private readonly IFrameParser _parser;
-
 
         // ================================================================
         // Read Timeout
@@ -640,13 +437,11 @@ namespace CSHClient
 
         private readonly TimeSpan _readTimeout;
 
-
         // ================================================================
         // Connection
         // ================================================================
 
         private volatile bool _isConnected;
-
 
         public bool IsConnected
         {
@@ -656,186 +451,124 @@ namespace CSHClient
             }
         }
 
-
         // ================================================================
         // Constructor
         // ================================================================
 
-        public NetworkClient(
-            int readTimeoutSeconds = 30,
-            IFrameParser parser = null)
+        public NetworkClient(int readTimeoutSeconds = 30, IFrameParser parser = null)
         {
-            _readTimeout =
-                TimeSpan.FromSeconds(
-                    Math.Max(
-                        1,
-                        readTimeoutSeconds));
+            _readTimeout = TimeSpan.FromSeconds(Math.Max(1, readTimeoutSeconds));
 
-
-            _parser =
-                parser ??
-                new DefaultFrameParser();
+            _parser = parser ?? new DefaultFrameParser();
         }
-
 
         // ================================================================
         // Start
         // ================================================================
 
-        public async Task StartClientAsync(
-            string host,
-            int port)
+        public async Task StartClientAsync(string host, int port)
         {
-            if (_runnerTask != null)
-                return;
+            if (_runnerTask != null) return;
 
+            _runnerCts = new CancellationTokenSource();
 
-            _runnerCts =
-                new CancellationTokenSource();
+            CancellationToken ct = _runnerCts.Token;
 
+            _runnerTask = Task.Run(async () => {
+                int backoffMs = 500;
 
-            CancellationToken ct =
-                _runnerCts.Token;
-
-
-            _runnerTask =
-                Task.Run(
-                    async () =>
+                while (!ct.IsCancellationRequested)
+                {
+                    try
                     {
-                        int backoffMs = 500;
+                        OnLog(string.Format("[Client] Connecting to {0}:{1}...", host, port));
 
+                        TcpClient cli = new TcpClient();
 
-                        while (!ct.IsCancellationRequested)
+                        await cli
+                            .ConnectAsync(host, port)
+                            .ConfigureAwait(false);
+
+                        cli.NoDelay = true;
+
+                        lock (_sendLock)
+                        {
+                            _client = cli;
+
+                            _stream = cli.GetStream();
+                        }
+
+                        _isConnected = true;
+
+                        // 연결 성공하면 재연결 Delay 초기화
+                        backoffMs = 500;
+
+                        OnLog("[Client] Connected\r\n");
+
+                        // ========================================
+                        // Receive Thread
+                        // ========================================
+
+                        _readTask = Task.Run(() => ReadLoopAsync(ct));
+
+                        await _readTask
+                            .ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        break;
+                    }
+                    catch (Exception ex)
+                    {
+                        OnLog("[Client] Connect/Read error: " + ex.Message + "\r\n");
+                    }
+                    finally
+                    {
+                        _isConnected = false;
+
+                        lock (_sendLock)
                         {
                             try
                             {
-                                OnLog(
-                                    string.Format(
-                                        "[Client] Connecting to {0}:{1}...",
-                                        host,
-                                        port));
-
-
-                                TcpClient cli =
-                                    new TcpClient();
-
-
-                                await cli
-                                    .ConnectAsync(
-                                        host,
-                                        port)
-                                    .ConfigureAwait(false);
-
-
-                                cli.NoDelay = true;
-
-
-                                lock (_sendLock)
-                                {
-                                    _client = cli;
-
-                                    _stream =
-                                        cli.GetStream();
-                                }
-
-
-                                _isConnected = true;
-
-
-                                // 연결 성공하면 재연결 Delay 초기화
-                                backoffMs = 500;
-
-
-                                OnLog(
-                                    "[Client] Connected\r\n");
-
-
-                                // ========================================
-                                // Receive Thread
-                                // ========================================
-
-                                _readTask =
-                                    Task.Run(
-                                        () =>
-                                            ReadLoopAsync(ct));
-
-
-                                await _readTask
-                                    .ConfigureAwait(false);
+                                if (_stream != null)
+                                    _stream.Close();
                             }
-                            catch (OperationCanceledException)
+                            catch
                             {
-                                break;
                             }
-                            catch (Exception ex)
+
+                            try
                             {
-                                OnLog(
-                                    "[Client] Connect/Read error: " +
-                                    ex.Message +
-                                    "\r\n");
+                                if (_client != null)
+                                    _client.Close();
                             }
-                            finally
+                            catch
                             {
-                                _isConnected = false;
-
-
-                                lock (_sendLock)
-                                {
-                                    try
-                                    {
-                                        if (_stream != null)
-                                            _stream.Close();
-                                    }
-                                    catch
-                                    {
-                                    }
-
-
-                                    try
-                                    {
-                                        if (_client != null)
-                                            _client.Close();
-                                    }
-                                    catch
-                                    {
-                                    }
-
-
-                                    _stream = null;
-
-                                    _client = null;
-                                }
                             }
 
+                            _stream = null;
 
-                            // ============================================
-                            // Reconnect Delay
-                            // ============================================
-
-                            if (ct.IsCancellationRequested)
-                                break;
-
-
-                            await Task
-                                .Delay(
-                                    backoffMs,
-                                    ct)
-                                .ConfigureAwait(false);
-
-
-                            backoffMs =
-                                Math.Min(
-                                    backoffMs * 2,
-                                    5000);
+                            _client = null;
                         }
+                    }
 
-                    },
-                    ct);
+                    // ============================================
+                    // Reconnect Delay
+                    // ============================================
 
+                    if (ct.IsCancellationRequested) break;
+
+                    await Task
+                        .Delay(backoffMs, ct)
+                        .ConfigureAwait(false);
+
+                    backoffMs = Math.Min(backoffMs * 2, 5000);
+                }
+
+            }, ct);
 
             await Task.Yield();
         }
-
 
         // ================================================================
         // Stop
@@ -850,7 +583,6 @@ namespace CSHClient
                     _runnerCts.Cancel();
                 }
 
-
                 if (_runnerTask != null)
                 {
                     try
@@ -861,7 +593,6 @@ namespace CSHClient
                     catch
                     {
                     }
-
 
                     _runnerTask = null;
                 }
@@ -879,7 +610,6 @@ namespace CSHClient
                     {
                     }
 
-
                     try
                     {
                         if (_client != null)
@@ -888,7 +618,6 @@ namespace CSHClient
                     catch
                     {
                     }
-
 
                     _stream = null;
 
@@ -899,7 +628,6 @@ namespace CSHClient
             }
         }
 
-
         // ================================================================
         // Send Command
         //
@@ -909,28 +637,21 @@ namespace CSHClient
         //
         // ================================================================
 
-        public Task SendCmdAsync(
-            string cmd)
+        public Task SendCmdAsync(string cmd)
         {
             if (cmd == null)
                 cmd = string.Empty;
 
-
             if (!cmd.EndsWith("@"))
                 cmd += "@";
-
 
             if (!cmd.EndsWith("\r\n"))
                 cmd += "\r\n";
 
-
-            byte[] data =
-                Encoding.ASCII.GetBytes(cmd);
-
+            byte[] data = Encoding.ASCII.GetBytes(cmd);
 
             return SendRawAsync(data);
         }
-
 
         // ================================================================
         // Send ASCII
@@ -941,14 +662,9 @@ namespace CSHClient
         //
         // ================================================================
 
-        public Task SendAsciiAsync(
-            string cmd,
-            params string[] args)
+        public Task SendAsciiAsync(string cmd, params string[] args)
         {
-            StringBuilder sb =
-                new StringBuilder(
-                    cmd ?? string.Empty);
-
+            StringBuilder sb = new StringBuilder(cmd ?? string.Empty);
 
             if (args != null)
             {
@@ -958,92 +674,57 @@ namespace CSHClient
                 {
                     sb
                         .Append('@')
-                        .Append(
-                            args[i] ??
-                            string.Empty);
+                        .Append(args[i] ?? string.Empty);
                 }
             }
 
-
             sb.Append("\r\n");
 
-
-            byte[] data =
-                Encoding.ASCII.GetBytes(
-                    sb.ToString());
-
+            byte[] data = Encoding.ASCII.GetBytes(sb.ToString());
 
             return SendRawAsync(data);
         }
-
 
         // ================================================================
         // Send Raw
         // ================================================================
 
-        public Task SendRawAsync(
-            byte[] data)
+        public Task SendRawAsync(byte[] data)
         {
             try
             {
-                if (data == null ||
-                    data.Length == 0)
-                {
-                    return Task.CompletedTask;
-                }
-
+                if (data == null || data.Length == 0) { return Task.CompletedTask; }
 
                 lock (_sendLock)
                 {
-                    if (_stream == null ||
-                        !_isConnected)
-                    {
-                        throw new InvalidOperationException(
-                            "Not connected");
-                    }
+                    if (_stream == null || !_isConnected) { throw new InvalidOperationException("Not connected"); }
 
-
-                    _stream.Write(
-                        data,
-                        0,
-                        data.Length);
+                    _stream.Write(data, 0, data.Length);
                 }
-
 
                 return Task.CompletedTask;
             }
             catch (Exception ex)
             {
-                OnLog(
-                    "[TX] Send error: " +
-                    ex.Message +
-                    "\r\n");
-
+                OnLog("[TX] Send error: " + ex.Message + "\r\n");
 
                 return Task.FromException(ex);
             }
         }
 
-
         // ================================================================
         // Receive Loop
         // ================================================================
 
-        private async Task ReadLoopAsync(
-            CancellationToken ct)
+        private async Task ReadLoopAsync(CancellationToken ct)
         {
             // A_R 10000 frame / 17 data면
             // 약 1.36 MB 정도이므로 List가 자동 확장됨.
             //
             // 초기 capacity는 64 KB로 충분.
-            List<byte> ring =
-                new List<byte>(
-                    64 * 1024);
+            List<byte> ring = new List<byte>(64 * 1024);
 
-
-            byte[] buf =
-                new byte[8192];
-
+            byte[] buf = new byte[8192];
 
             try
             {
@@ -1051,66 +732,44 @@ namespace CSHClient
                 {
                     int read;
 
-
                     // ================================================
                     // Stream Snapshot
                     // ================================================
 
                     NetworkStream localStream;
 
-
                     lock (_sendLock)
                     {
-                        if (_stream == null)
-                            break;
-
+                        if (_stream == null) break;
 
                         localStream = _stream;
                     }
-
 
                     // ================================================
                     // TCP Receive
                     // ================================================
 
-                    using (
-                        CancellationTokenSource timeoutCts =
-                            new CancellationTokenSource(
-                                _readTimeout))
-                    using (
-                        CancellationTokenSource linked =
-                            CancellationTokenSource
-                                .CreateLinkedTokenSource(
-                                    timeoutCts.Token,
-                                    ct))
+                    using (CancellationTokenSource timeoutCts = new CancellationTokenSource(_readTimeout))
+                    using (CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(timeoutCts.Token, ct))
                     {
                         try
                         {
-                            read =
-                                await localStream
-                                    .ReadAsync(
-                                        buf,
-                                        0,
-                                        buf.Length,
-                                        linked.Token)
+                            read = await localStream
+                                    .ReadAsync(buf, 0, buf.Length, linked.Token)
                                     .ConfigureAwait(false);
 
-
-                            if (read == 0)
-                                break;
+                            if (read == 0) break;
                         }
                         catch (OperationCanceledException)
                         {
                             if (!ct.IsCancellationRequested)
                             {
-                                OnLog(
-                                    "[RX] timeout -> reconnect\r\n");
+                                OnLog("[RX] timeout -> reconnect\r\n");
                             }
 
                             break;
                         }
                     }
-
 
                     // ================================================
                     // Ring Buffer에 추가
@@ -1123,58 +782,40 @@ namespace CSHClient
                         ring.Add(buf[i]);
                     }
 
-
                     // ================================================
                     // 완성된 Packet 추출
                     // ================================================
 
                     int guard = 0;
 
-
                     while (true)
                     {
                         byte[] frame;
 
+                        bool extracted = _parser.TryExtract(ring, out frame);
 
-                        bool extracted =
-                            _parser.TryExtract(
-                                ring,
-                                out frame);
+                        if (!extracted) break;
 
-
-                        if (!extracted)
-                            break;
-
-
-                        if (frame != null &&
-                            frame.Length > 0)
+                        if (frame != null && frame.Length > 0)
                         {
                             try
                             {
-                                EventHandler<byte[]> h =
-                                    RecieveEvened;
-
+                                EventHandler<byte[]> h = RecieveEvened;
 
                                 if (h != null)
                                     h(this, frame);
                             }
                             catch (Exception ex)
                             {
-                                OnLog(
-                                    "[RX] Event error: " +
-                                    ex.Message +
-                                    "\r\n");
+                                OnLog("[RX] Event error: " + ex.Message + "\r\n");
                             }
                         }
 
-
                         guard++;
-
 
                         if (guard > 1000)
                         {
-                            OnLog(
-                                "[RX] parser guard break\r\n");
+                            OnLog("[RX] parser guard break\r\n");
 
                             break;
                         }
@@ -1183,29 +824,21 @@ namespace CSHClient
             }
             catch (Exception ex)
             {
-                OnLog(
-                    "[RX] Exception: " +
-                    ex.Message +
-                    "\r\n");
+                OnLog("[RX] Exception: " + ex.Message + "\r\n");
             }
         }
-
 
         // ================================================================
         // Log
         // ================================================================
 
-        private void OnLog(
-            string message)
+        private void OnLog(string message)
         {
-            EventHandler<string> h =
-                LogEvented;
-
+            EventHandler<string> h = LogEvented;
 
             if (h != null)
                 h(this, message);
         }
-
 
         // ================================================================
         // Dispose

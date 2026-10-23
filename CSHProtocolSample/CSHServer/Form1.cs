@@ -1,8 +1,8 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
-using System.IO;
 using System.Globalization;
+using System.IO;
 using System.Net.Sockets;
 using System.Text;
 using System.Threading;
@@ -19,7 +19,6 @@ namespace CSHServer
         private const int MaxLogChars = 200000;
         private const int MaxFrameCount = 10000;
 
-        // Client의 현재 기본 설정과 맞춘다.
         // true  : X,Y,Z, COMP_TX,COMP_TY,COMP_TZ, TX,TY,TZ
         // false : X,Y,Z, TX,TY,TZ, COMP_TX,COMP_TY,COMP_TZ
         private bool _oisOption = true;
@@ -34,8 +33,7 @@ namespace CSHServer
             _netTimer.Interval = 1000;
             _netTimer.Tick += (s, e) =>
             {
-                if (IsDisposed || !IsHandleCreated)
-                    return;
+                if (IsDisposed || !IsHandleCreated) return;
 
                 bool anyAlive = false;
 
@@ -56,8 +54,7 @@ namespace CSHServer
                 {
                 }
 
-                lblNetwork.BackColor =
-                    anyAlive ? Color.Blue : Color.Red;
+                lblNetwork.BackColor = anyAlive ? Color.Blue : Color.Red;
             };
 
             _netTimer.Start();
@@ -66,14 +63,12 @@ namespace CSHServer
         public Form1()
         {
             InitializeComponent();
-
             InitNetworkLamp();
 
             Network.FrameReceived += Network_FrameReceived;
             Network.LogEmitted += Network_LogEmitted;
 
-            if (!int.TryParse(ServerPort.Text, out var _))
-                ServerPort.Text = "5000";
+            if (!int.TryParse(ServerPort.Text, out var _)) ServerPort.Text = "5000";
         }
 
         private void Network_LogEmitted(object sender, string e)
@@ -87,50 +82,34 @@ namespace CSHServer
             {
                 string ts = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff");
 
-                if (txtLog.TextLength > MaxLogChars)
-                    txtLog.Clear();
+                if (txtLog.TextLength > MaxLogChars) txtLog.Clear();
 
-                txtLog.AppendText(
-                    string.Format(
-                        "{0}, {1}{2}",
-                        ts,
-                        lstr,
-                        lstr.EndsWith("\r\n") ? "" : "\r\n"));
-
+                txtLog.AppendText(string.Format("{0}, {1}{2}", ts, lstr, lstr.EndsWith("\r\n") ? "" : "\r\n"));
                 txtLog.SelectionStart = txtLog.TextLength;
                 txtLog.ScrollToCaret();
             };
 
-            if (InvokeRequired)
-                BeginInvoke((MethodInvoker)(() => write()));
-            else
-                write();
+            if (InvokeRequired) BeginInvoke((MethodInvoker)(() => write()));
+            else write();
         }
 
         public void ClearAllLog()
         {
-            if (InvokeRequired)
-                BeginInvoke((MethodInvoker)(() => txtLog.Text = ""));
-            else
-                txtLog.Text = "";
+            if (InvokeRequired) BeginInvoke((MethodInvoker)(() => txtLog.Text = ""));
+            else txtLog.Text = "";
         }
 
         private string[] ParseFrame(byte[] raw)
         {
             string text = Encoding.ASCII.GetString(raw).TrimEnd('\r', '\n');
-
-            if (string.IsNullOrWhiteSpace(text))
-                return Array.Empty<string>();
-
+            if (string.IsNullOrWhiteSpace(text)) return Array.Empty<string>();
             return text.Split('@');
         }
 
         private void UI(Action a)
         {
-            if (InvokeRequired)
-                BeginInvoke(a);
-            else
-                a();
+            if (InvokeRequired) BeginInvoke(a);
+            else a();
         }
 
         protected override void OnLoad(EventArgs e)
@@ -138,20 +117,15 @@ namespace CSHServer
             base.OnLoad(e);
 
             int port;
-            if (!int.TryParse(ServerPort.Text, out port))
-                port = 5000;
+            if (!int.TryParse(ServerPort.Text, out port)) port = 5000;
 
             try
             {
-                // Client가 30초 idle timeout을 사용하므로 PING을 끈다.
                 Network.EnableMonitorPing = false;
                 Network.SingleClientMode = true;
 
                 Network.StartServer(port);
-                AddViewLog(
-                    string.Format(
-                        "Server Listen Start (Port: {0})",
-                        port));
+                AddViewLog(string.Format("Server Listen Start (Port: {0})", port));
             }
             catch (Exception ex)
             {
@@ -174,13 +148,16 @@ namespace CSHServer
 
                 Network.FrameReceived -= Network_FrameReceived;
                 Network.LogEmitted -= Network_LogEmitted;
-
                 Network.StopServer();
             }
             catch
             {
             }
         }
+
+        // ============================================================
+        // A_R Result
+        // ============================================================
 
         public class sSaveResultBin
         {
@@ -214,24 +191,12 @@ namespace CSHServer
             public double[] OmmrTZ;
         }
 
-        /// <summary>
-        /// A_R Binary Payload 생성.
-        /// Header = 44 byte
-        /// Normal = 9 arrays
-        /// Pseudo OMM = 17 arrays
-        /// </summary>
-        public byte[] MakeSaveResult(
-            int frameCnt,
-            bool pseudoOMM,
-            bool oisOption)
+        public byte[] MakeSaveResult(int frameCnt, bool pseudoOMM, bool oisOption)
         {
             const int headerSize = 44;
             int arrayCount = pseudoOMM ? 17 : 9;
 
-            byte[] dataBuf =
-                new byte[
-                    headerSize +
-                    frameCnt * sizeof(double) * arrayCount];
+            byte[] dataBuf = new byte[headerSize + frameCnt * sizeof(double) * arrayCount];
 
             double umscale = 5.5 / 0.30;
             double minscale = 180.0 / Math.PI * 60.0;
@@ -270,8 +235,6 @@ namespace CSHServer
                 sResult.OmmrTZ = new double[frameCnt];
             }
 
-            // 각 항목 값을 일부러 다르게 만들어 Client에서
-            // 배열 순서가 정확한지 쉽게 확인할 수 있도록 한다.
             for (int i = 0; i < frameCnt; i++)
             {
                 sResult.X[i] = 1.0 * i * umscale;
@@ -309,12 +272,10 @@ namespace CSHServer
             WriteDouble(dataBuf, ref offset, sResult.ledRight);
             WriteDouble(dataBuf, ref offset, sResult.testTime);
 
-            // 공통 3 arrays
             WriteDoubleArray(dataBuf, ref offset, sResult.X);
             WriteDoubleArray(dataBuf, ref offset, sResult.Y);
             WriteDoubleArray(dataBuf, ref offset, sResult.Z);
 
-            // Client의 _oisOption과 동일하게 순서를 결정한다.
             if (oisOption)
             {
                 WriteDoubleArray(dataBuf, ref offset, sResult.CompTX);
@@ -349,100 +310,105 @@ namespace CSHServer
                 WriteDoubleArray(dataBuf, ref offset, sResult.OmmrTZ);
             }
 
-            if (offset != dataBuf.Length)
-            {
-                throw new InvalidOperationException(
-                    string.Format(
-                        "A_R payload size mismatch. Write={0}, Buffer={1}",
-                        offset,
-                        dataBuf.Length));
-            }
+            if (offset != dataBuf.Length) throw new InvalidOperationException(string.Format("A_R payload size mismatch. Write={0}, Buffer={1}", offset, dataBuf.Length));
 
             SaveResultCsv(sResult, pseudoOMM, frameCnt);
 
             return dataBuf;
         }
 
-        private static void WriteInt32(
-            byte[] destination,
-            ref int offset,
-            int value)
+        // ============================================================
+        // A_O Setting Option
+        // 11 double + 4 int = 104 Byte
+        // ============================================================
+
+        public byte[] MakeSettingOptionData()
+        {
+            byte[] buf = new byte[104];
+            int offset = 0;
+
+            double offsetX = 1.0;
+            double offsetY = 2.0;
+            double offsetZ = 3.0;
+            double offsetTX = 4.0;
+            double offsetTY = 5.0;
+            double offsetTZ = 6.0;
+
+            bool masterSetTilt = offsetX != 0 || offsetY != 0 || offsetZ != 0 || offsetTX != 0 || offsetTY != 0 || offsetTZ != 0;
+
+            WriteDouble(buf, ref offset, 33.0);       // Raw Gain
+            WriteDouble(buf, ref offset, 0.9);        // Gamma
+            WriteDouble(buf, ref offset, 73.0);       // Exposure
+            WriteDouble(buf, ref offset, 3.5);        // LED Left
+            WriteDouble(buf, ref offset, 3.5);        // LED Right
+
+            WriteDouble(buf, ref offset, offsetX);
+            WriteDouble(buf, ref offset, offsetY);
+            WriteDouble(buf, ref offset, offsetZ);
+            WriteDouble(buf, ref offset, offsetTX);
+            WriteDouble(buf, ref offset, offsetTY);
+            WriteDouble(buf, ref offset, offsetTZ);
+
+            WriteInt32(buf, ref offset, _oisOption ? 1 : 0);
+            WriteInt32(buf, ref offset, _pseudoOMM ? 1 : 0);
+            WriteInt32(buf, ref offset, masterSetTilt ? 1 : 0);
+            WriteInt32(buf, ref offset, 26102202);     // SW Version
+
+            if (offset != buf.Length) throw new InvalidOperationException(string.Format("A_O payload size mismatch. Write={0}, Buffer={1}", offset, buf.Length));
+
+            return buf;
+        }
+
+        // ============================================================
+        // Binary Writer
+        // ============================================================
+
+        private static void WriteInt32(byte[] destination, ref int offset, int value)
         {
             byte[] data = BitConverter.GetBytes(value);
             Buffer.BlockCopy(data, 0, destination, offset, data.Length);
             offset += data.Length;
         }
 
-        private static void WriteInt64(
-            byte[] destination,
-            ref int offset,
-            long value)
+        private static void WriteInt64(byte[] destination, ref int offset, long value)
         {
             byte[] data = BitConverter.GetBytes(value);
             Buffer.BlockCopy(data, 0, destination, offset, data.Length);
             offset += data.Length;
         }
 
-        private static void WriteDouble(
-            byte[] destination,
-            ref int offset,
-            double value)
+        private static void WriteDouble(byte[] destination, ref int offset, double value)
         {
             byte[] data = BitConverter.GetBytes(value);
             Buffer.BlockCopy(data, 0, destination, offset, data.Length);
             offset += data.Length;
         }
 
-        private static void WriteDoubleArray(
-            byte[] destination,
-            ref int offset,
-            double[] values)
+        private static void WriteDoubleArray(byte[] destination, ref int offset, double[] values)
         {
-            if (values == null)
-                return;
+            if (values == null) return;
 
-            for (int i = 0; i < values.Length; i++)
-                WriteDouble(destination, ref offset, values[i]);
+            for (int i = 0; i < values.Length; i++) WriteDouble(destination, ref offset, values[i]);
         }
 
-        private void SaveResultCsv(
-            sSaveResultBin result,
-            bool pseudoOMM,
-            int frameCnt)
+        // ============================================================
+        // CSV
+        // ============================================================
+
+        private void SaveResultCsv(sSaveResultBin result, bool pseudoOMM, int frameCnt)
         {
             DateTime dt = DateTime.Now;
 
-            string dir = Path.Combine(
-                "C:\\CSHTest\\Data",
-                dt.Year.ToString(),
-                dt.Month.ToString(),
-                dt.Day.ToString(),
-                "A_RData");
+            string dir = Path.Combine("C:\\CSHTest\\Data", dt.Year.ToString(), dt.Month.ToString(), dt.Day.ToString(), "A_RData");
 
-            if (!Directory.Exists(dir))
-                Directory.CreateDirectory(dir);
+            if (!Directory.Exists(dir)) Directory.CreateDirectory(dir);
 
-            string path = Path.Combine(
-                dir,
-                string.Format(
-                    "ActroRawData_{0}_{1}.csv",
-                    frameCnt,
-                    DateTime.Now.ToString("HHmmss")));
+            string path = Path.Combine(dir, string.Format("ActroRawData_{0}_{1}.csv", frameCnt, DateTime.Now.ToString("HHmmss")));
 
             using (StreamWriter wr = new StreamWriter(path))
             {
-                if (pseudoOMM)
-                {
-                    wr.WriteLine(
-                        "X,Y,Z,TX,TY,TZ,CompTX,CompTY,CompTZ," +
-                        "OmmX,OmmY,OmmZ,OmmTZ," +
-                        "OmmrX,OmmrY,OmmrZ,OmmrTZ");
-                }
-                else
-                {
-                    wr.WriteLine(
-                        "X,Y,Z,TX,TY,TZ,CompTX,CompTY,CompTZ");
-                }
+                if (pseudoOMM) wr.WriteLine("X,Y,Z,TX,TY,TZ,CompTX,CompTY,CompTZ,OmmX,OmmY,OmmZ,OmmTZ,OmmrX,OmmrY,OmmrZ,OmmrTZ");
+                else wr.WriteLine("X,Y,Z,TX,TY,TZ,CompTX,CompTY,CompTZ");
 
                 for (int i = 0; i < frameCnt; i++)
                 {
@@ -477,11 +443,13 @@ namespace CSHServer
 
         private static void AppendCsv(StringBuilder sb, double value)
         {
-            if (sb.Length > 0)
-                sb.Append(',');
-
+            if (sb.Length > 0) sb.Append(',');
             sb.Append(value.ToString("0.00", CultureInfo.InvariantCulture));
         }
+
+        // ============================================================
+        // A_D Mark Shift
+        // ============================================================
 
         public byte[] MakeMarkShift()
         {
@@ -498,14 +466,15 @@ namespace CSHServer
             return dataBuf;
         }
 
-        private void Network_FrameReceived(
-            object sender,
-            Network.FrameReceivedEventArgs e)
+        // ============================================================
+        // Network Receive
+        // ============================================================
+
+        private void Network_FrameReceived(object sender, Network.FrameReceivedEventArgs e)
         {
             string[] arry = ParseFrame(e.Frame);
 
-            if (arry.Length == 0)
-                return;
+            if (arry.Length == 0) return;
 
             string cmd = arry[0];
 
@@ -515,53 +484,102 @@ namespace CSHServer
                     {
                         int value = 0;
 
-                        _pseudoOMM =
-                            arry.Length > 1 &&
-                            int.TryParse(arry[1], out value) &&
-                            value == 17;
+                        _pseudoOMM = arry.Length > 1 && int.TryParse(arry[1], out value) && value == 17;
 
-                        int dataCount =
-                            _pseudoOMM ? 17 : 9;
+                        int dataCount = _pseudoOMM ? 17 : 9;
 
-                        UI(() =>
-                            AddViewLog(
-                                string.Format(
-                                    "P_S Receive, Data Count : {0}",
-                                    dataCount)));
+                        UI(() => AddViewLog(string.Format("P_S Receive, Data Count : {0}", dataCount)));
 
                         break;
                     }
+
                 case "R_S":
                     {
                         int frameCnt;
-                        if (!TryGetFrameCount(arry, "R_S", out frameCnt))
-                            break;
 
-                        UI(() => AddViewLog(
-                            string.Format(
-                                "[{0}] - R_S Receive, trg :{1}",
-                                RunNum++,
-                                frameCnt)));
+                        if (!TryGetFrameCount(arry, "R_S", out frameCnt)) break;
+
+                        UI(() => AddViewLog(string.Format("[{0}] - R_S Receive, trg :{1}", RunNum++, frameCnt)));
 
                         SendAR(e.Client, frameCnt);
+
                         break;
                     }
 
                 case "R_C":
                     {
                         int frameCnt;
-                        if (!TryGetFrameCount(arry, "R_C", out frameCnt))
-                            break;
+
+                        if (!TryGetFrameCount(arry, "R_C", out frameCnt)) break;
 
                         Thread.Sleep(1);
 
-                        UI(() => AddViewLog(
-                            string.Format(
-                                "[{0}] - R_C Receive, trg :{1}",
-                                RunNum++,
-                                frameCnt)));
+                        UI(() => AddViewLog(string.Format("[{0}] - R_C Receive, trg :{1}", RunNum++, frameCnt)));
 
                         SendAR(e.Client, frameCnt);
+
+                        break;
+                    }
+
+                // ====================================================
+                // Setting Option Request
+                // R_O@\r\n
+                // ====================================================
+
+                case "R_O":
+                    {
+                        UI(() => AddViewLog("R_O Receive"));
+
+                        SendAO(e.Client);
+
+                        break;
+                    }
+
+                // ====================================================
+                // Vision Image Save Request
+                //
+                // R_V@Start_Index@End_Index@Barcode@Sweep_name@\r\n
+                //
+                // Simulation Server에서는 실제 영상 저장은 수행하지 않고
+                // 정상 요청이면 저장 완료를 가정하여 A_V를 반환한다.
+                // ====================================================
+
+                case "R_V":
+                    {
+                        int startIndex;
+                        int endIndex;
+
+                        if (arry.Length < 5)
+                        {
+                            UI(() => AddViewLog("[WARN] R_V Invalid Parameter"));
+                            break;
+                        }
+
+                        if (!int.TryParse(arry[1], out startIndex) || !int.TryParse(arry[2], out endIndex))
+                        {
+                            UI(() => AddViewLog("[WARN] R_V Invalid Index"));
+                            break;
+                        }
+
+                        if (startIndex < 0 || endIndex < startIndex || endIndex >= MaxFrameCount)
+                        {
+                            UI(() => AddViewLog(string.Format("[WARN] R_V Invalid Image Range : {0} ~ {1}", startIndex, endIndex)));
+                            break;
+                        }
+
+                        string barcode = arry[3].Trim();
+                        string sweepName = arry[4].Trim();
+
+                        if (string.IsNullOrWhiteSpace(barcode) || string.IsNullOrWhiteSpace(sweepName))
+                        {
+                            UI(() => AddViewLog("[WARN] R_V Barcode or Sweep Name Empty"));
+                            break;
+                        }
+
+                        UI(() => AddViewLog(string.Format("R_V Receive, Start:{0}, End:{1}, Barcode:{2}, Sweep:{3}", startIndex, endIndex, barcode, sweepName)));
+
+                        SendAV(e.Client);
+
                         break;
                     }
 
@@ -572,20 +590,16 @@ namespace CSHServer
                         byte[] data = MakeMarkShift();
                         byte[] head = Encoding.ASCII.GetBytes("A_D@6@");
                         byte[] tail = Encoding.ASCII.GetBytes("@\r\n");
-                        byte[] sendBuf =
-                            new byte[head.Length + data.Length + tail.Length];
+                        byte[] sendBuf = new byte[head.Length + data.Length + tail.Length];
 
                         Buffer.BlockCopy(head, 0, sendBuf, 0, head.Length);
                         Buffer.BlockCopy(data, 0, sendBuf, head.Length, data.Length);
-                        Buffer.BlockCopy(
-                            tail,
-                            0,
-                            sendBuf,
-                            head.Length + data.Length,
-                            tail.Length);
+                        Buffer.BlockCopy(tail, 0, sendBuf, head.Length + data.Length, tail.Length);
 
                         UI(() => AddViewLog("A_D Send"));
+
                         Network.SendDataToClient(e.Client, sendBuf);
+
                         break;
                     }
 
@@ -598,21 +612,19 @@ namespace CSHServer
                             AddViewLog("Mark ID : 3 Send");
                         });
 
-                        byte[] sendBuf =
-                            Encoding.ASCII.GetBytes("A_M@3@\r\n");
+                        byte[] sendBuf = Encoding.ASCII.GetBytes("A_M@3@\r\n");
 
                         Network.SendDataToClient(e.Client, sendBuf);
+
                         break;
                     }
 
                 case "B_U":
                     {
                         int val;
-                        if (arry.Length >= 2 && int.TryParse(arry[1], out val))
-                        {
-                            UI(() => AddViewLog(
-                                val == 0 ? "Base Down" : "Base Up"));
-                        }
+
+                        if (arry.Length >= 2 && int.TryParse(arry[1], out val)) UI(() => AddViewLog(val == 0 ? "Base Down" : "Base Up"));
+
                         break;
                     }
 
@@ -622,21 +634,19 @@ namespace CSHServer
                 case "D_L":
                     {
                         int val;
+
                         if (arry.Length >= 2 && int.TryParse(arry[1], out val))
                         {
                             string msg;
 
-                            if (cmd == "P_L")
-                                msg = val == 0 ? "Pogo Pin Unload" : "Pogo Pin load";
-                            else if (cmd == "S_L")
-                                msg = val == 0 ? "Side Push Unload" : "Side Push load";
-                            else if (cmd == "C_L")
-                                msg = val == 0 ? "Cam Side Push Unload" : "Cam Side Push load";
-                            else
-                                msg = val == 0 ? "All Dln Unload" : "All Dln load";
+                            if (cmd == "P_L") msg = val == 0 ? "Pogo Pin Unload" : "Pogo Pin load";
+                            else if (cmd == "S_L") msg = val == 0 ? "Side Push Unload" : "Side Push load";
+                            else if (cmd == "C_L") msg = val == 0 ? "Cam Side Push Unload" : "Cam Side Push load";
+                            else msg = val == 0 ? "All Dln Unload" : "All Dln load";
 
                             UI(() => AddViewLog(msg));
                         }
+
                         break;
                     }
 
@@ -651,98 +661,91 @@ namespace CSHServer
             }
         }
 
-        private bool TryGetFrameCount(
-            string[] arry,
-            string cmd,
-            out int frameCnt)
+        // ============================================================
+        // Frame Count
+        // ============================================================
+
+        private bool TryGetFrameCount(string[] arry, string cmd, out int frameCnt)
         {
             frameCnt = 0;
 
             if (arry.Length < 2)
             {
-                string msg =
-                    string.Format(
-                        "[WARN] {0} missing arg",
-                        cmd);
-
-                UI(() => AddViewLog(msg));
-
+                UI(() => AddViewLog(string.Format("[WARN] {0} missing arg", cmd)));
                 return false;
             }
 
             if (!int.TryParse(arry[1], out frameCnt))
             {
-                string msg =
-                    string.Format(
-                        "[WARN] {0} arg parse fail",
-                        cmd);
-
-                UI(() => AddViewLog(msg));
-
+                UI(() => AddViewLog(string.Format("[WARN] {0} arg parse fail", cmd)));
                 return false;
             }
 
-            if (frameCnt <= 0 ||
-                frameCnt > MaxFrameCount)
+            if (frameCnt <= 0 || frameCnt > MaxFrameCount)
             {
-                string msg =
-                    string.Format(
-                        "[WARN] {0} invalid frame count : {1}",
-                        cmd,
-                        frameCnt);
-
+                string msg = string.Format("[WARN] {0} invalid frame count : {1}", cmd, frameCnt);
                 UI(() => AddViewLog(msg));
-
                 return false;
             }
 
             return true;
         }
 
+        // ============================================================
+        // A_R Send
+        // ============================================================
+
         private void SendAR(TcpClient client, int frameCnt)
         {
-            byte[] payload =
-                MakeSaveResult(
-                    frameCnt,
-                    _pseudoOMM,
-                    _oisOption);
-
-            byte[] head =
-                Encoding.ASCII.GetBytes(
-                    string.Format("A_R@{0}@", frameCnt));
-
+            byte[] payload = MakeSaveResult(frameCnt, _pseudoOMM, _oisOption);
+            byte[] head = Encoding.ASCII.GetBytes(string.Format("A_R@{0}@", frameCnt));
             byte[] tail = Encoding.ASCII.GetBytes("@\r\n");
-
-            byte[] sendBuf =
-                new byte[
-                    head.Length +
-                    payload.Length +
-                    tail.Length];
+            byte[] sendBuf = new byte[head.Length + payload.Length + tail.Length];
 
             Buffer.BlockCopy(head, 0, sendBuf, 0, head.Length);
-            Buffer.BlockCopy(
-                payload,
-                0,
-                sendBuf,
-                head.Length,
-                payload.Length);
-            Buffer.BlockCopy(
-                tail,
-                0,
-                sendBuf,
-                head.Length + payload.Length,
-                tail.Length);
+            Buffer.BlockCopy(payload, 0, sendBuf, head.Length, payload.Length);
+            Buffer.BlockCopy(tail, 0, sendBuf, head.Length + payload.Length, tail.Length);
 
-            UI(() => AddViewLog(
-                string.Format(
-                    "A_R Send : Frame={0}, DataCnt={1}, OIS={2}, Bytes={3}",
-                    frameCnt,
-                    _pseudoOMM ? 17 : 9,
-                    _oisOption,
-                    sendBuf.Length)));
+            UI(() => AddViewLog(string.Format("A_R Send : Frame={0}, DataCnt={1}, OIS={2}, Bytes={3}", frameCnt, _pseudoOMM ? 17 : 9, _oisOption, sendBuf.Length)));
 
-            // 요청을 보낸 Client에게만 응답한다.
             Network.SendDataToClient(client, sendBuf);
+        }
+
+        // ============================================================
+        // A_O Send
+        //
+        // A_O@ + 104 Byte + @\r\n
+        // ============================================================
+
+        private void SendAO(TcpClient client)
+        {
+            byte[] payload = MakeSettingOptionData();
+            byte[] head = Encoding.ASCII.GetBytes("A_O@");
+            byte[] tail = Encoding.ASCII.GetBytes("@\r\n");
+            byte[] sendBuf = new byte[head.Length + payload.Length + tail.Length];
+
+            Buffer.BlockCopy(head, 0, sendBuf, 0, head.Length);
+            Buffer.BlockCopy(payload, 0, sendBuf, head.Length, payload.Length);
+            Buffer.BlockCopy(tail, 0, sendBuf, head.Length + payload.Length, tail.Length);
+
+            UI(() => AddViewLog(string.Format("A_O Send : Payload={0}, Total={1} Bytes", payload.Length, sendBuf.Length)));
+
+            Network.SendDataToClient(client, sendBuf);
+        }
+
+        // ============================================================
+        // A_V Send
+        //
+        // Vision Image Save Complete
+        // ============================================================
+
+        private void SendAV(TcpClient client)
+        {
+            byte[] sendBuf = Encoding.ASCII.GetBytes("A_V@\r\n");
+
+            Network.SendDataToClient(client, sendBuf);
+
+            UI(() => AddViewLog("A_V Send - Image Save Complete"));
         }
 
         private void btnClear_Click(object sender, EventArgs e)

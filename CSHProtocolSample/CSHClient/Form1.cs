@@ -36,13 +36,20 @@ namespace CSHClient
         /// <summary>
         /// Append a line to log textbox with timestamp and auto-scroll.
         /// </summary>
-        public void AddViewLog(string lstr)
+        public void AddViewLog(string lstr, bool showTime = true)
         {
             Action write = () =>
             {
-                var ts = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff");
                 if (txtLog.TextLength > MaxLogChars) txtLog.Clear();
-                txtLog.AppendText($"{ts}, {lstr}");
+                if (showTime)
+                {
+                    var ts = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff");
+                    txtLog.AppendText($"{ts}, {lstr}");
+                }
+                else
+                {
+                    txtLog.AppendText(lstr);
+                }
                 txtLog.SelectionStart = txtLog.TextLength;
                 txtLog.ScrollToCaret();
             };
@@ -127,7 +134,9 @@ namespace CSHClient
         private bool _oisOption = true;
         private void Client_RecieveEvened(object sender, byte[] frame)
         {
-            UI(() => {
+            // 파싱/문자열 생성은 수신 스레드에서 수행하고, 화면 출력만 AddViewLog가 UI 스레드로 넘김
+            // (전체 파싱을 UI 스레드에서 돌리면 대용량 A_R 수신 시 UI 락 발생)
+            Action parse = () => {
                 // Find CRLF once (for fallback ASCII dump)
                 int crlf = -1;
                 for (int i = 0; i < frame.Length - 1; i++)
@@ -201,8 +210,10 @@ namespace CSHClient
                     }
                     else
                     {
+                        var sb = new StringBuilder(actual * 20);
                         for (int i = 0; i < actual; i++)
-                            AddViewLog($"  [{i}] {values[i]:0.000}\r\n");
+                            sb.Append($"  [{i}] {values[i]:0.000}\r\n");
+                        AddViewLog(sb.ToString(), false);
                     }
                     return;
                 }
@@ -413,17 +424,20 @@ namespace CSHClient
                     // Frame Data
                     // ============================================================
 
+                    // 전체 프레임을 StringBuilder로 모은 뒤 AppendText 1회로 출력 (대용량 수신 시 UI 락 방지)
+                    var sb = new StringBuilder(frmCnt * (pseudoOMM ? 260 : 140));
                     for (int i = 0; i < frmCnt; i++)
                     {
                         if (pseudoOMM)
                         {
-                            AddViewLog($"[{i}] " + $"X={X[i]:0.00}, " + $"Y={Y[i]:0.00}, " + $"Z={Z[i]:0.00}, " + $"TX={TX[i]:0.00}, " + $"TY={TY[i]:0.00}, " + $"TZ={TZ[i]:0.00}, " + $"CoX={CoX[i]:0.00}, " + $"CoY={CoY[i]:0.00}, " + $"CoZ={CoZ[i]:0.00}, " + $"OmmX={OmmX[i]:0.00}, " + $"OmmY={OmmY[i]:0.00}, " + $"OmmZ={OmmZ[i]:0.00}, " + $"OmmTZ={OmmTZ[i]:0.00}, " + $"OmmrX={OmmrX[i]:0.00}, " + $"OmmrY={OmmrY[i]:0.00}, " + $"OmmrZ={OmmrZ[i]:0.00}, " + $"OmmrTZ={OmmrTZ[i]:0.00}\r\n");
+                            sb.Append($"[{i}] " + $"X={X[i]:0.00}, " + $"Y={Y[i]:0.00}, " + $"Z={Z[i]:0.00}, " + $"TX={TX[i]:0.00}, " + $"TY={TY[i]:0.00}, " + $"TZ={TZ[i]:0.00}, " + $"CoX={CoX[i]:0.00}, " + $"CoY={CoY[i]:0.00}, " + $"CoZ={CoZ[i]:0.00}, " + $"OmmX={OmmX[i]:0.00}, " + $"OmmY={OmmY[i]:0.00}, " + $"OmmZ={OmmZ[i]:0.00}, " + $"OmmTZ={OmmTZ[i]:0.00}, " + $"OmmrX={OmmrX[i]:0.00}, " + $"OmmrY={OmmrY[i]:0.00}, " + $"OmmrZ={OmmrZ[i]:0.00}, " + $"OmmrTZ={OmmrTZ[i]:0.00}\r\n");
                         }
                         else
                         {
-                            AddViewLog($"[{i}] " + $"X={X[i]:0.00}, " + $"Y={Y[i]:0.00}, " + $"Z={Z[i]:0.00}, " + $"TX={TX[i]:0.00}, " + $"TY={TY[i]:0.00}, " + $"TZ={TZ[i]:0.00}, " + $"CoX={CoX[i]:0.00}, " + $"CoY={CoY[i]:0.00}, " + $"CoZ={CoZ[i]:0.00}\r\n");
+                            sb.Append($"[{i}] " + $"X={X[i]:0.00}, " + $"Y={Y[i]:0.00}, " + $"Z={Z[i]:0.00}, " + $"TX={TX[i]:0.00}, " + $"TY={TY[i]:0.00}, " + $"TZ={TZ[i]:0.00}, " + $"CoX={CoX[i]:0.00}, " + $"CoY={CoY[i]:0.00}, " + $"CoZ={CoZ[i]:0.00}\r\n");
                         }
                     }
+                    AddViewLog(sb.ToString(), false);
 
                     return;
                 }
@@ -486,7 +500,8 @@ namespace CSHClient
                 {
                     AddViewLog("[WARN] Unknown frame (no CRLF)\r\n");
                 }
-            });
+            };
+            parse();
         }
 
         private static readonly string[] SettingOptionKeys = {

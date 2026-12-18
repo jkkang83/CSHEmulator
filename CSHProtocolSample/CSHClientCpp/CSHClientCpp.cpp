@@ -295,9 +295,15 @@ void ParseAR(const std::vector<uint8_t>& frame, size_t firstAt)
 
 const char* const SettingOptionKeys[] = {
     "SW_Version", "Raw_Gain", "Gamma", "Exposure", "LED_Left", "LED_Right",
-    "Offset_X", "Offset_Y", "Offset_Z", "Offset_TX", "Offset_TY", "Offset_TZ",
-    "OIS_Option", "Pseudo_OMM", "Master_Set_Tilt"
+    "MasterTilt_Rot_X", "MasterTilt_Rot_Y", "MasterTilt_Rot_Z", "MasterTilt_Rot_TX", "MasterTilt_Rot_TY", "MasterTilt_Rot_TZ",
+    "OIS_Option", "Pseudo_OMM", "Master_Set_Tilt",
+    "Prism_Coordinate_System", "Reverse_Camera", "Euler_Rotation", "Fiducial_Score"
 };
+
+bool IsSettingOptionFlag(const std::string& key)
+{
+    return key == "OIS_Option" || key == "Pseudo_OMM" || key == "Master_Set_Tilt" || key == "Prism_Coordinate_System" || key == "Reverse_Camera" || key == "Euler_Rotation";
+}
 
 bool TryParseSettingOptions(const std::string& payload, std::map<std::string, std::string>& options, std::string& error)
 {
@@ -340,7 +346,7 @@ bool TryParseSettingOptions(const std::string& payload, std::map<std::string, st
         if (item == options.end()) { error = "missing field: " + key; return false; }
         if (i == 0) continue; // SW_Version is a string, including its CSH prefix.
         const std::string& value = item->second;
-        if (i >= 12)
+        if (IsSettingOptionFlag(key))
         {
             if (value == "0" || value == "1") continue;
             error = "invalid flag: " + key; return false;
@@ -403,7 +409,7 @@ void ProcessFrame(const std::vector<uint8_t>& frame)
     size_t firstAt = static_cast<size_t>(std::distance(frame.begin(), firstIt));
     std::string cmd(frame.begin(), frame.begin() + firstAt);
 
-    if (cmd == "A_S") return;
+    if (cmd == "A_S") { std::cout << "A_S Receive - Start Ready" << std::endl; return; }
 
     if (cmd == "A_D")
     {

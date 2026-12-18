@@ -162,7 +162,7 @@ namespace CSHClient
 
                 string cmd = Encoding.ASCII.GetString(frame, 0, firstAt);
                 // ----------------- A_S -----------------
-                if (cmd == "A_S") { return; }
+                if (cmd == "A_S") { AddViewLog("A_S Receive - Start Ready\r\n"); return; }
                 // ----------------- A_D -----------------
                 if (cmd == "A_D")
                 {
@@ -506,9 +506,15 @@ namespace CSHClient
 
         private static readonly string[] SettingOptionKeys = {
             "SW_Version", "Raw_Gain", "Gamma", "Exposure", "LED_Left", "LED_Right",
-            "Offset_X", "Offset_Y", "Offset_Z", "Offset_TX", "Offset_TY", "Offset_TZ",
-            "OIS_Option", "Pseudo_OMM", "Master_Set_Tilt"
+            "MasterTilt_Rot_X", "MasterTilt_Rot_Y", "MasterTilt_Rot_Z", "MasterTilt_Rot_TX", "MasterTilt_Rot_TY", "MasterTilt_Rot_TZ",
+            "OIS_Option", "Pseudo_OMM", "Master_Set_Tilt",
+            "Prism_Coordinate_System", "Reverse_Camera", "Euler_Rotation", "Fiducial_Score"
         };
+
+        private static bool IsSettingOptionFlag(string key)
+        {
+            return key == "OIS_Option" || key == "Pseudo_OMM" || key == "Master_Set_Tilt" || key == "Prism_Coordinate_System" || key == "Reverse_Camera" || key == "Euler_Rotation";
+        }
 
         private static bool TryParseSettingOptions(string payload, out Dictionary<string, string> options, out string error)
         {
@@ -537,7 +543,7 @@ namespace CSHClient
                 string value;
                 if (!options.TryGetValue(key, out value)) { error = "missing field: " + key; return false; }
                 if (i == 0) continue; // SW_Version is a string, including its CSH prefix.
-                if (i >= 12)
+                if (IsSettingOptionFlag(key))
                 {
                     if (value == "0" || value == "1") continue;
                     error = "invalid flag: " + key; return false;

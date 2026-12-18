@@ -17,8 +17,13 @@ namespace CSHServer
 
         private System.Windows.Forms.Timer _netTimer;
         private const int MaxLogChars = 200000;
-        private const int MaxFrameCount = 10000;
+        private const int MaxFrameCount = 12000;
         private const string SimulatorSwVersion = "CSH26102202";
+        // Simulation values only; change these constants to test A_O options and negative scores.
+        private const bool SimulatorPrismCoordinateSystem = false;
+        private const bool SimulatorReverseCamera = false;
+        private const bool SimulatorEulerRotation = false;
+        private const double SimulatorFiducialScore = 0.0;
 
         // true  : X,Y,Z, COMP_TX,COMP_TY,COMP_TZ, TX,TY,TZ
         // false : X,Y,Z, TX,TY,TZ, COMP_TX,COMP_TY,COMP_TZ
@@ -334,9 +339,29 @@ namespace CSHServer
 
             bool masterSetTilt = offsetX != 0 || offsetY != 0 || offsetZ != 0 || offsetTX != 0 || offsetTY != 0 || offsetTZ != 0;
 
-            string payload = string.Format(CultureInfo.InvariantCulture, "SW_Version={0},Raw_Gain={1:R},Gamma={2:R},Exposure={3:R},LED_Left={4:R},LED_Right={5:R}," + "Offset_X={6:R},Offset_Y={7:R},Offset_Z={8:R},Offset_TX={9:R},Offset_TY={10:R},Offset_TZ={11:R}," + "OIS_Option={12},Pseudo_OMM={13},Master_Set_Tilt={14}", SimulatorSwVersion, 33.0, 0.9, 73.0, 3.5, 3.5, offsetX, offsetY, offsetZ, offsetTX, offsetTY, offsetTZ, _oisOption ? 1 : 0, _pseudoOMM ? 1 : 0, masterSetTilt ? 1 : 0);
+            StringBuilder sb = new StringBuilder("SW_Version=" + SimulatorSwVersion);
+            Action<string, double> AddValue = (name, value) => sb.Append(',').Append(name).Append('=').Append(value.ToString("R", CultureInfo.InvariantCulture));
 
-            return Encoding.ASCII.GetBytes(payload);
+            AddValue("Raw_Gain", 33.0);
+            AddValue("Gamma", 0.9);
+            AddValue("Exposure", 73.0);
+            AddValue("LED_Left", 3.5);
+            AddValue("LED_Right", 3.5);
+            AddValue("MasterTilt_Rot_X", offsetX);
+            AddValue("MasterTilt_Rot_Y", offsetY);
+            AddValue("MasterTilt_Rot_Z", offsetZ);
+            AddValue("MasterTilt_Rot_TX", offsetTX);
+            AddValue("MasterTilt_Rot_TY", offsetTY);
+            AddValue("MasterTilt_Rot_TZ", offsetTZ);
+            AddValue("OIS_Option", _oisOption ? 1 : 0);
+            AddValue("Pseudo_OMM", _pseudoOMM ? 1 : 0);
+            AddValue("Master_Set_Tilt", masterSetTilt ? 1 : 0);
+            AddValue("Prism_Coordinate_System", SimulatorPrismCoordinateSystem ? 1 : 0);
+            AddValue("Reverse_Camera", SimulatorReverseCamera ? 1 : 0);
+            AddValue("Euler_Rotation", SimulatorEulerRotation ? 1 : 0);
+            AddValue("Fiducial_Score", SimulatorFiducialScore);
+
+            return Encoding.ASCII.GetBytes(sb.ToString());
         }
 
         // ============================================================
@@ -481,6 +506,7 @@ namespace CSHServer
 
                         UI(() => AddViewLog(string.Format("[{0}] - R_S Receive, trg :{1}", RunNum++, frameCnt)));
 
+                        SendAS(e.Client);
                         SendAR(e.Client, frameCnt);
 
                         break;
@@ -496,6 +522,7 @@ namespace CSHServer
 
                         UI(() => AddViewLog(string.Format("[{0}] - R_C Receive, trg :{1}", RunNum++, frameCnt)));
 
+                        SendAS(e.Client);
                         SendAR(e.Client, frameCnt);
 
                         break;
@@ -674,6 +701,12 @@ namespace CSHServer
         // A_R Send
         // ============================================================
 
+        private void SendAS(TcpClient client)
+        {
+            Network.SendDataToClient(client, Encoding.ASCII.GetBytes("A_S@\r\n"));
+            UI(() => AddViewLog("A_S Send"));
+        }
+
         private void SendAR(TcpClient client, int frameCnt)
         {
             byte[] payload = MakeSaveResult(frameCnt, _pseudoOMM, _oisOption);
@@ -693,7 +726,7 @@ namespace CSHServer
         // ============================================================
         // A_O Send
         //
-        // A_O@SW_Version=...,Raw_Gain=...,...,Master_Set_Tilt=1@\r\n
+        // A_O@SW_Version=...,Raw_Gain=...,...,Fiducial_Score=0@\r\n
         // ============================================================
 
         private void SendAO(TcpClient client)
